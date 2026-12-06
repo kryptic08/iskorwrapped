@@ -96,12 +96,14 @@ npm run build
 npm run preview
 ```
 
-### Build & Deploy (Cloudflare Pages)
-- **Framework preset:** `Vite`
+### Build & Deploy (Cloudflare Workers Static Assets or Pages CLI)
+- **Worker / Project name:** `iskorwrapped` (must match `name` in `wrangler.jsonc`)
 - **Build command:** `npm run build`
+- **Deploy command (Cloudflare Git / Workers Builds):** `npx wrangler deploy`
 - **Build output directory:** `dist`
 - **Node version:** `22` (pinned via `.node-version`)
-- Static assets, security/cache headers (`public/_headers`), canonical alias redirects (`public/_redirects`), and native SPA fallback routing deploy out of the box with zero edge functions.
+- Configured as an asset-only SPA (`wrangler.jsonc` with `not_found_handling: "single-page-application"`, zero server Worker script), so static requests and bandwidth remain unlimited. Security/cache headers (`public/_headers`) and canonical alias redirects (`public/_redirects`) apply automatically.
+- **Alternative (Cloudflare Pages CLI):** `npm run build && npx wrangler pages deploy ./dist --project-name iskorwrapped`
 
 ### Rebuild & Validate Data Shards (Optional)
 ```bash
@@ -137,9 +139,10 @@ python scripts/generate_og_image.py
 │   ├── components/            # PlaceExplorer, PlaceStoryViewer, MethodPage, PrivacyTransparencyPage, Heatwave
 │   ├── data/placeLoader.ts    # On-demand shard fetcher
 │   └── utils/exportPlacePng.ts
-├── .node-version              # Pinned Node.js 22 LTS for Cloudflare Pages builds
+├── .node-version              # Pinned Node.js 22 LTS for Cloudflare builds
 ├── DATA_CHANGELOG.md
-└── LICENSE
+├── LICENSE
+└── wrangler.jsonc             # Asset-only Cloudflare Workers SPA config (zero Worker compute)
 ```
 
 ---
