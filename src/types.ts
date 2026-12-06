@@ -16,6 +16,25 @@ export interface HeatwavePalette {
   bg: string;
 }
 
+export interface PosterColorway {
+  id: string;
+  name: string;
+  mode: 'light' | 'dark';
+  swatch: string;
+  ground: string;
+  well: string;
+  ink: string;
+  inkMuted: string;
+  rule: string;
+  accent: string;
+  positive: string;
+  alert: string;
+  ochre: string;
+  arcStroke: string;
+  stampBg: string;
+  stampInk: string;
+}
+
 export interface CoaCategoryItem {
   category: string;
   count: number;

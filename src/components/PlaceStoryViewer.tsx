@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
@@ -9,12 +9,15 @@ import {
   Pause,
   Play,
   Share2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
-import type { HeatwavePalette, PlaceRecord, PlacesDataset } from '../types';
+import type { HeatwavePalette, PlaceRecord, PlacesDataset, PosterColorway } from '../types';
 import {
   BRAND,
   HEATWAVE_PALETTES,
+  POSTER_COLORWAYS,
   computeCivicEquivalents,
   formatNumberCompact,
   formatPesoCompact,
@@ -26,6 +29,11 @@ import {
   WeighingScaleLogo,
 } from './ThermalVisuals';
 import { generatePlacePngBlob } from '../utils/exportPlacePng';
+import {
+  FOLK_TRACK_INFO,
+  RegionalFolkPlayer,
+  resolveFolkRegion,
+} from '../utils/regionalFolkAudio';
 
 interface PlaceStoryViewerProps {
   place: PlaceRecord;
@@ -132,13 +140,45 @@ function formatWorkdays(days: number): string {
   return '0 days';
 }
 
-type PosterStyle = 'bento' | 'headline' | 'poster';
+const AUDIT_YEARS = [2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 
-const POSTER_STYLES: Array<{ id: PosterStyle; label: string }> = [
-  { id: 'bento', label: 'Bento' },
-  { id: 'headline', label: 'Headline' },
-  { id: 'poster', label: 'Poster' },
-];
+function formatShortLocation(place: PlaceRecord): string {
+  const parents = place.breadcrumb
+    .slice(0, -1)
+    .filter((seg) => !['Philippines', 'Luzon', 'Visayas', 'Mindanao'].includes(seg))
+    .map((seg) => {
+      const dashSplit = seg.split('—');
+      if (dashSplit.length > 1) return dashSplit[1].trim();
+      const hyphenSplit = seg.split(' - ');
+      if (hyphenSplit.length > 1) return hyphenSplit[1].trim();
+      return seg.trim();
+    })
+    .filter(Boolean);
+
+  if (parents.length === 0) return 'Philippines';
+  return parents.slice(-2).reverse().join(' · ');
+}
+
+function pickRandom<T>(items: readonly T[]): T {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+function opinionTileStyle(
+  opinion: string | undefined,
+  colorway: PosterColorway
+): { bg: string; ink: string; code: string } {
+  if (!opinion) return { bg: colorway.well, ink: colorway.inkMuted, code: '' };
+  const low = opinion.toLowerCase();
+  if (low.includes('unmodified') || low.includes('unqualified')) {
+    return { bg: colorway.positive, ink: '#ffffff', code: 'U' };
+  }
+  if (low.includes('adverse')) return { bg: colorway.alert, ink: '#ffffff', code: 'A' };
+  if (low.includes('disclaimer')) return { bg: colorway.alert, ink: '#ffffff', code: 'D' };
+  if (low.includes('qualified') || low.includes('modified')) {
+    return { bg: colorway.ochre, ink: '#ffffff', code: 'Q' };
+  }
+  return { bg: colorway.well, ink: colorway.inkMuted, code: '·' };
+}
 
 export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   place,
@@ -150,10 +190,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const [slide, setSlide] = useState(0);
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [activePalette, setActivePalette] = useState<HeatwavePalette>(
-    HEATWAVE_PALETTES[0]
+  const [activePalette, setActivePalette] = useState<HeatwavePalette>(() =>
+    pickRandom(HEATWAVE_PALETTES)
   );
-  const [posterStyle, setPosterStyle] = useState<PosterStyle>('bento');
+  const [posterColorway, setPosterColorway] = useState<PosterColorway>(() =>
+    pickRandom(POSTER_COLORWAYS)
+  );
+  const [soundOn, setSoundOn] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [captureReferences, setCaptureReferences] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -161,6 +204,8 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const [copied, setCopied] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  const grainFilterId = useId().replace(/:/g, '');
+  const audioPlayerRef = useRef<RegionalFolkPlayer | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
   const lastTickRef = useRef<number>(performance.now());
@@ -202,15 +247,30 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     };
   }, []);
 
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 2800);
+  }, []);
+
+  const folkRegion = resolveFolkRegion(place);
+
   useEffect(() => {
     setSlide(0);
     progressRef.current = 0;
     setProgress(0);
+    setActivePalette(pickRandom(HEATWAVE_PALETTES));
+    setPosterColorway(pickRandom(POSTER_COLORWAYS));
     setPngPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
-  }, [place.id]);
+    if (soundOn && audioPlayerRef.current) {
+      const nextRegion = resolveFolkRegion(place);
+      audioPlayerRef.current.switchRegion(nextRegion);
+    }
+  }, [place.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     return () => {
@@ -218,15 +278,39 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     };
   }, [pngPreviewUrl]);
 
+  useEffect(() => {
+    const onVisChange = () => {
+      if (document.hidden && audioPlayerRef.current) {
+        audioPlayerRef.current.stop();
+        setSoundOn(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisChange);
+      audioPlayerRef.current?.dispose();
+      audioPlayerRef.current = null;
+    };
+  }, []);
+
+  const handleToggleSound = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!audioPlayerRef.current) {
+      audioPlayerRef.current = new RegionalFolkPlayer();
+    }
+    if (soundOn) {
+      audioPlayerRef.current.stop();
+      setSoundOn(false);
+    } else {
+      audioPlayerRef.current.start(folkRegion);
+      setSoundOn(true);
+      const track = FOLK_TRACK_INFO[folkRegion];
+      showToast(`♪ ${track.title} · ${track.regionLabel}`);
+    }
+  };
+
   const effectivelyPaused =
     paused || shareOpen || Boolean(pngPreviewUrl) || slide === TOTAL_SLIDES - 1;
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 2800);
-  }, []);
 
   const goNext = useCallback(() => {
     setSlide((prev) => {
@@ -295,11 +379,17 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const eq = computeCivicEquivalents(place.totalFlaggedAndStalledPhp);
 
   const topPerformingCities = useMemo(
-    () => (place.nationalHighlights?.topPerformingCities ?? []).slice(0, 5),
+    () =>
+      [...(place.nationalHighlights?.topPerformingCities ?? [])]
+        .sort((a, b) => b.finishRatePct - a.finishRatePct)
+        .slice(0, 5),
     [place.nationalHighlights]
   );
   const topMoneyLeftCities = useMemo(
-    () => (place.nationalHighlights?.topMoneyLeftCities ?? []).slice(0, 5),
+    () =>
+      [...(place.nationalHighlights?.topMoneyLeftCities ?? [])]
+        .sort((a, b) => b.moneyLeftHangingPhp - a.moneyLeftHangingPhp)
+        .slice(0, 5),
     [place.nationalHighlights]
   );
 
@@ -366,8 +456,14 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     if (!frame) throw new Error('Story frame is not available');
     setCaptureReferences(true);
     try {
-      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      return await generatePlacePngBlob(frame);
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
+      return await generatePlacePngBlob(frame, {
+        pixelRatio: 2,
+        backgroundColor:
+          slide === TOTAL_SLIDES - 1 ? posterColorway.ground : '#07090f',
+      });
     } finally {
       setCaptureReferences(false);
     }
@@ -400,7 +496,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(`Saved 1080×1920 ${BRAND.name} PNG`);
+      showToast(`Saved ${BRAND.name} PNG poster`);
     } catch (err) {
       console.error(err);
       showToast('Could not generate PNG — please try again');
@@ -511,26 +607,80 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
         onClick={handleTapZone}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="relative w-full h-[100dvh] md:w-auto md:h-[calc(100dvh-20px)] md:max-h-[1040px] md:aspect-[9/16] max-w-[100vw] md:rounded-[22px] overflow-hidden overscroll-none touch-none bg-[#07090f] shadow-[0_28px_90px_rgba(0,0,0,0.92)] md:border md:border-white/14 flex flex-col select-none shrink-0"
+        className="relative w-full h-[100dvh] md:w-auto md:h-[calc(100dvh-20px)] md:max-h-[1040px] md:aspect-[9/16] max-w-[100vw] md:rounded-[22px] overflow-hidden overscroll-none touch-none shadow-[0_28px_90px_rgba(0,0,0,0.92)] md:border md:border-white/14 flex flex-col select-none shrink-0"
+        style={{
+          backgroundColor:
+            slide === TOTAL_SLIDES - 1 ? posterColorway.ground : '#07090f',
+          color: slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#f5f3ee',
+        }}
       >
-        {/* LIVE THERMAL HEATWAVE SHADER BACKDROP */}
-        <HeatwaveStage
-          palette={activePalette}
-          variant="story"
-          shape={heatwaveCfg.shape}
-          source={heatwaveCfg.source}
-          opacity={heatwaveCfg.opacity}
-        />
+        {/* BACKDROP: HEATWAVE + RIBBONS ON SLIDES 0–4; PRINT STOCK + CONTOUR ARCS + GRAIN ON SLIDE 5 */}
+        {slide < TOTAL_SLIDES - 1 ? (
+          <>
+            <HeatwaveStage
+              palette={activePalette}
+              variant="story"
+              shape={heatwaveCfg.shape}
+              source={heatwaveCfg.source}
+              opacity={heatwaveCfg.opacity}
+            />
+            <SlideOpeningStage
+              slide={slide}
+              palette={activePalette}
+              triggerKey={animKey}
+            />
+          </>
+        ) : (
+          <>
+            {/* Top-corner contour bands / signal arcs leaving a calm center field */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 400 720"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+            >
+              <g fill="none" stroke={posterColorway.arcStroke} strokeWidth="1.2">
+                <circle cx="330" cy="36" r="88" />
+                <circle cx="330" cy="36" r="138" />
+                <circle cx="330" cy="36" r="192" />
+                <circle cx="330" cy="36" r="248" />
+              </g>
+              <line
+                x1="0"
+                y1="0"
+                x2="400"
+                y2="0"
+                stroke={posterColorway.accent}
+                strokeWidth="4"
+              />
+            </svg>
 
-        {/* OPENING SHAPES FLARE CHOREOGRAPHY ON EVERY SLIDE */}
-        <SlideOpeningStage
-          slide={slide}
-          palette={activePalette}
-          triggerKey={animKey}
-        />
+            {/* Uncoated paper / risograph tactile grain texture */}
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+              style={{ opacity: posterColorway.mode === 'light' ? 0.11 : 0.06 }}
+            >
+              <filter id={grainFilterId}>
+                <feTurbulence
+                  type="fractalNoise"
+                  baseFrequency="0.78"
+                  numOctaves="3"
+                  stitchTiles="stitch"
+                />
+                <feColorMatrix type="saturate" values="0" />
+              </filter>
+              <rect width="100%" height="100%" filter={`url(#${grainFilterId})`} />
+            </svg>
+          </>
+        )}
 
-        {/* TOP STORY PROGRESS BARS + QUIET BRAND HEADER */}
-        <div className="relative z-30 px-3.5 sm:px-4 pt-[max(0.625rem,env(safe-area-inset-top))] sm:pt-3 pb-1 shrink-0">
+        {/* TOP STORY PROGRESS BARS + HEADER (Hidden during Slide 5 PNG export so poster starts clean) */}
+        <div
+          className={`relative z-30 px-3.5 sm:px-4 pt-[max(0.625rem,env(safe-area-inset-top))] sm:pt-3 pb-1 shrink-0 ${
+            slide === TOTAL_SLIDES - 1 && captureReferences ? 'hidden' : ''
+          }`}
+        >
           <div className="flex gap-1 mb-2">
             {Array.from({ length: TOTAL_SLIDES }).map((_, idx) => {
               const fill =
@@ -551,13 +701,22 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     setProgress(0);
                     setSlide(idx);
                   }}
-                  className="h-[3px] flex-1 rounded-full bg-white/20 overflow-hidden cursor-pointer"
+                  className="h-[3px] flex-1 rounded-full overflow-hidden cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      slide === TOTAL_SLIDES - 1
+                        ? posterColorway.rule
+                        : 'rgba(255,255,255,0.2)',
+                  }}
                 >
                   <div
                     className="h-full rounded-full"
                     style={{
                       width: `${fill}%`,
-                      backgroundColor: activePalette.accent,
+                      backgroundColor:
+                        slide === TOTAL_SLIDES - 1
+                          ? posterColorway.accent
+                          : activePalette.accent,
                     }}
                   />
                 </button>
@@ -569,24 +728,83 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <WeighingScaleLogo
                 className="w-4 h-4 shrink-0"
-                color={activePalette.accent}
+                color={
+                  slide === TOTAL_SLIDES - 1
+                    ? posterColorway.accent
+                    : activePalette.accent
+                }
               />
               <div className="flex flex-col min-w-0 flex-1">
                 <div className="flex items-baseline gap-1.5 min-w-0">
-                  <span className="font-heading font-semibold text-xs text-white shrink-0 leading-none drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
+                  <span
+                    className="font-heading font-semibold text-xs shrink-0 leading-none"
+                    style={{
+                      color:
+                        slide === TOTAL_SLIDES - 1
+                          ? posterColorway.ink
+                          : '#ffffff',
+                    }}
+                  >
                     {BRAND.name}
                   </span>
-                  <span className="font-mono-num text-[10.5px] text-white/75 truncate min-w-0 leading-none drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
+                  <span
+                    className="font-mono-num text-[10.5px] truncate min-w-0 leading-none"
+                    style={{
+                      color:
+                        slide === TOTAL_SLIDES - 1
+                          ? posterColorway.inkMuted
+                          : 'rgba(255,255,255,0.75)',
+                    }}
+                  >
                     · {place.name}
                   </span>
                 </div>
-                <span className="hidden sm:block mt-0.5 text-[9.5px] font-mono-num text-white/65 leading-none truncate">
+                <span
+                  className="hidden sm:block mt-0.5 text-[9.5px] font-mono-num leading-none truncate"
+                  style={{
+                    color:
+                      slide === TOTAL_SLIDES - 1
+                        ? posterColorway.inkMuted
+                        : 'rgba(255,255,255,0.65)',
+                  }}
+                >
                   {BRAND.tagline}
                 </span>
               </div>
             </div>
 
             <div className={`flex items-center gap-1 shrink-0 ${captureReferences ? 'invisible' : ''}`}>
+              <button
+                type="button"
+                data-interactive="true"
+                onClick={handleToggleSound}
+                aria-label={soundOn ? 'Mute regional folk audio' : 'Play regional folk audio'}
+                title={
+                  soundOn
+                    ? `Playing ${FOLK_TRACK_INFO[folkRegion].title}`
+                    : `Play ${FOLK_TRACK_INFO[folkRegion].regionLabel}`
+                }
+                className="w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer"
+                style={
+                  slide === TOTAL_SLIDES - 1
+                    ? {
+                        backgroundColor: soundOn ? posterColorway.stampBg : posterColorway.well,
+                        borderColor: posterColorway.rule,
+                        color: soundOn ? posterColorway.stampInk : posterColorway.ink,
+                      }
+                    : {
+                        backgroundColor: soundOn ? activePalette.accent : 'rgba(8,11,20,0.65)',
+                        borderColor: 'rgba(255,255,255,0.16)',
+                        color: soundOn ? '#080b14' : '#ffffff',
+                      }
+                }
+              >
+                {soundOn ? (
+                  <Volume2 className="w-3 h-3" strokeWidth={1.75} />
+                ) : (
+                  <VolumeX className="w-3 h-3" strokeWidth={1.75} />
+                )}
+              </button>
               {slide < TOTAL_SLIDES - 1 && (
                 <button
                   type="button"
@@ -605,7 +823,20 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 type="button"
                 onClick={handleShare}
                 aria-label="Share story"
-                className="w-7 h-7 rounded-full bg-[#080b14]/65 hover:bg-[#131824] border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
+                className="w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer"
+                style={
+                  slide === TOTAL_SLIDES - 1
+                    ? {
+                        backgroundColor: posterColorway.well,
+                        borderColor: posterColorway.rule,
+                        color: posterColorway.ink,
+                      }
+                    : {
+                        backgroundColor: 'rgba(8,11,20,0.65)',
+                        borderColor: 'rgba(255,255,255,0.16)',
+                        color: '#ffffff',
+                      }
+                }
               >
                 <Share2 className="w-3 h-3" strokeWidth={1.5} />
               </button>
@@ -613,7 +844,20 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close wrapped"
-                className="w-7 h-7 rounded-full bg-[#080b14]/65 hover:bg-[#131824] border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
+                className="w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer"
+                style={
+                  slide === TOTAL_SLIDES - 1
+                    ? {
+                        backgroundColor: posterColorway.well,
+                        borderColor: posterColorway.rule,
+                        color: posterColorway.ink,
+                      }
+                    : {
+                        backgroundColor: 'rgba(8,11,20,0.65)',
+                        borderColor: 'rgba(255,255,255,0.16)',
+                        color: '#ffffff',
+                      }
+                }
               >
                 <X className="w-3.5 h-3.5" strokeWidth={1.5} />
               </button>
@@ -1421,484 +1665,356 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           )}
 
           {/* ================================================================= */}
-          {/* SLIDE 5: SHAREABLE WRAPPED POSTER — BENTO / HEADLINE / POSTER     */}
+          {/* SLIDE 5: PRINT-GRADE ZERO-TRUNCATION SWISS RECEIPT POSTER          */}
           {/* ================================================================= */}
           {slide === 5 && (
             <div
-              key={`s5-${place.id}-${posterStyle}`}
-              className="flex-1 min-h-0 px-3.5 sm:px-4 pt-1 pb-1.5 flex flex-col justify-between gap-2"
+              key={`s5-${place.id}`}
+              className="relative flex-1 min-h-0 px-4 sm:px-5 pt-1 pb-1.5 flex flex-col justify-between gap-1.5"
+              style={{ color: posterColorway.ink }}
             >
               {(() => {
                 const finishRate =
                   dpwh.pastYearsFinishRatePct ?? wrappedRecap.deliveryRatePct;
-                const otherBuilt = Math.max(
-                  0,
-                  dpwh.completedCount -
-                    (roadsAndBridgesBuilt +
-                      infra.floodBuilt +
-                      infra.schoolsBuilt +
-                      healthAndWaterBuilt)
+                const dpwhYearMap = new Map(dpwh.yearlyTrend.map((p) => [p.year, p]));
+                const dpwhBars = [2022, 2023, 2024, 2025].map((yr) => {
+                  const pt = dpwhYearMap.get(yr);
+                  return {
+                    year: yr,
+                    val: pt?.completedCount ?? pt?.totalCount ?? pt?.budgetPhp ?? 0,
+                  };
+                });
+                const maxBarVal = Math.max(1, ...dpwhBars.map((b) => b.val));
+                const opinionByYear = new Map(
+                  coa.opinionHistory.map((h) => [h.year, h.opinion])
                 );
-                const infraTotal = Math.max(
-                  1,
-                  roadsAndBridgesBuilt +
-                    infra.floodBuilt +
-                    infra.schoolsBuilt +
-                    healthAndWaterBuilt +
-                    otherBuilt
-                );
-                const infraSegments = [
-                  { label: 'Roads', count: roadsAndBridgesBuilt, color: '#4cc38a' },
-                  { label: 'Flood', count: infra.floodBuilt, color: '#7aa8ff' },
-                  { label: 'Schools', count: infra.schoolsBuilt, color: '#fcd116' },
-                  { label: 'Health', count: healthAndWaterBuilt, color: '#ff7a86' },
-                ];
-                const rankBadge = isNational
-                  ? `${BRAND.year} PH`
-                  : wrappedRecap.peerCount > 1
-                  ? `#${wrappedRecap.perCapitaRank} of ${wrappedRecap.peerCount}`
-                  : `COA ${coa.latestYear}`;
+                const hasAuditHistory = !isNational && coa.opinionHistory.length > 0;
                 const workdaysShort =
                   wrappedRecap.familyWorkdaysLost >= 10
                     ? `${Math.round(wrappedRecap.familyWorkdaysLost)}d`
                     : `${wrappedRecap.familyWorkdaysLost.toFixed(1)}d`;
-                const opinionToneClass =
-                  coa.opinion === 'Unmodified'
-                    ? 'text-[#4cc38a]'
-                    : coa.opinion === 'Adverse' || coa.opinion === 'Disclaimer'
-                    ? 'text-[#ff7a86]'
-                    : 'text-[#fcd116]';
-                const locationSubtitle = isNational
-                  ? `${dataset.summary.totalPlaces.toLocaleString()} places · COA CY 2017–2025`
-                  : place.breadcrumb.slice(0, -1).join(' · ') || 'Philippines';
+                const coaSplitPct = Math.round(
+                  (coa.directSpendingFlagsPhp /
+                    Math.max(1, coa.directSpendingFlagsPhp + dpwh.stalledBudgetPhp)) *
+                    100
+                );
+                const posterTitleClass =
+                  place.name.length > 22
+                    ? 'text-[22px] sm:text-[26px]'
+                    : place.name.length > 15
+                    ? 'text-[25px] sm:text-[29px]'
+                    : 'text-[28px] sm:text-[33px]';
 
-                /* --------------------------------------------------------- */
-                /* STYLE 1: BENTO — Tactile high-contrast colored bento grid */
-                /* --------------------------------------------------------- */
-                if (posterStyle === 'bento') {
-                  return (
-                    <div className="flex-1 min-h-0 rounded-[20px] bg-[#0a0d16]/94 border border-white/14 p-2.5 sm:p-3 flex flex-col justify-between gap-2 shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
-                      {/* Header */}
-                      <div className="story-stagger-1 flex items-center justify-between gap-2 min-w-0">
-                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <div className="w-8 h-8 rounded-xl bg-[#fcd116] flex items-center justify-center shrink-0">
-                            <WeighingScaleLogo className="w-5 h-5" color="#080b14" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <h3 className="font-display text-[20px] sm:text-[24px] leading-[1.0] text-white truncate">
-                              {place.name}
-                            </h3>
-                            <p className="text-[9.5px] font-mono-num text-white/65 truncate mt-0.5">
-                              {locationSubtitle}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="px-2.5 py-1 rounded-full bg-[#f2f0ea] text-[#080b14] font-mono-num font-bold text-[9.5px] shrink-0">
-                          {rankBadge}
+                return (
+                  <>
+                    {/* 1. Print Registration & Masthead */}
+                    <div
+                      className="relative z-10 story-stagger-1 pb-2 border-b space-y-1"
+                      style={{ borderColor: posterColorway.rule }}
+                    >
+                      <div
+                        className="flex flex-wrap items-baseline justify-between gap-x-2 text-[9px] font-mono-num uppercase tracking-[0.08em]"
+                        style={{ color: posterColorway.inkMuted }}
+                      >
+                        <span>
+                          NO. {BRAND.year} · {place.psgcCode ? `PSGC ${place.psgcCode.slice(0, 6)}` : 'PH-00'}
+                        </span>
+                        <span className="text-right">
+                          {isNational ? 'Republic of the Philippines' : formatShortLocation(place)}
                         </span>
                       </div>
 
-                      {/* Row 1: 2 Bold High-Contrast Hero Bento Tiles */}
-                      <div className="story-stagger-2 grid grid-cols-2 gap-2">
-                        <div className="rounded-2xl bg-[#fcd116] text-[#080b14] p-2.5 sm:p-3 flex flex-col justify-between min-w-0">
-                          <div className="text-[8.5px] sm:text-[9px] font-mono-num font-bold tracking-[0.06em] uppercase text-[#080b14]/70">
-                            DPWH Finished
-                          </div>
-                          <div className="bento-cqi min-w-0 w-full my-0.5">
+                      <h3
+                        className={`font-display ${posterTitleClass} leading-[0.94] text-balance tracking-[-0.01em]`}
+                      >
+                        {place.name}
+                      </h3>
+
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5">
+                        <span
+                          className="px-2 py-0.5 text-[9px] font-mono-num font-bold uppercase tracking-[0.05em]"
+                          style={{
+                            backgroundColor: posterColorway.stampBg,
+                            color: posterColorway.stampInk,
+                          }}
+                        >
+                          COA CY {coa.latestYear} · {coa.opinion}
+                        </span>
+                        <span
+                          className="text-[10.5px] font-semibold leading-tight"
+                          style={{ color: posterColorway.inkMuted }}
+                        >
+                          {isNational
+                            ? `${dataset.summary.totalPlaces.toLocaleString()} places · DPWH 2022–25`
+                            : wrappedRecap.personaTitle}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* 2. Dual Asymmetric Hero Metrics (Pure Hairline Grid, Zero Translucent Bubbles) */}
+                    <div
+                      className="relative z-10 story-stagger-2 grid grid-cols-2 divide-x shrink-0"
+                      style={{ borderColor: posterColorway.rule }}
+                    >
+                      {/* Left Hero: DPWH Finished + 4-Yr Bars */}
+                      <div className="pr-3 py-1 min-w-0 flex flex-col justify-between">
+                        <div
+                          className="text-[8.5px] font-mono-num uppercase tracking-[0.08em]"
+                          style={{ color: posterColorway.inkMuted }}
+                        >
+                          DPWH Finished
+                        </div>
+                        <div className="flex items-end justify-between gap-2 mt-0.5">
+                          <div className="bento-cqi min-w-0 flex-1">
                             <FitMetric
                               text={Math.round(animCompleted).toLocaleString()}
                               variant="heavy"
-                              fill={80}
+                              fill={74}
                               minPx={24}
-                              maxPx={42}
-                              className="animate-num-pop text-[#080b14]"
+                              maxPx={38}
+                              className="animate-num-pop"
                             />
                           </div>
-                          <div className="text-[9.5px] font-semibold text-[#080b14]/85 truncate">
+                          <div className="flex items-end gap-[3px] h-6 pb-0.5 shrink-0" aria-hidden="true">
+                            {dpwhBars.map((b) => {
+                              const hPct = Math.max(22, Math.round((b.val / maxBarVal) * 100));
+                              const isPeak = b.val === maxBarVal && b.val > 0;
+                              return (
+                                <div
+                                  key={b.year}
+                                  className="w-1.5 rounded-[1px]"
+                                  style={{
+                                    height: `${hPct}%`,
+                                    backgroundColor: isPeak
+                                      ? posterColorway.positive
+                                      : posterColorway.rule,
+                                  }}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="mt-1.5 space-y-1">
+                          <div
+                            className="h-[2.5px] w-full overflow-hidden"
+                            style={{ backgroundColor: posterColorway.rule }}
+                          >
+                            <div
+                              className="h-full"
+                              style={{
+                                width: `${Math.min(100, Math.max(4, finishRate))}%`,
+                                backgroundColor: posterColorway.positive,
+                              }}
+                            />
+                          </div>
+                          <div
+                            className="text-[9px] font-mono-num font-semibold"
+                            style={{ color: posterColorway.positive }}
+                          >
                             {finishRate}% of 2022–24 done
                           </div>
                         </div>
+                      </div>
 
+                      {/* Right Hero: Direct COA + 0% DPWH */}
+                      <div
+                        className="pl-3 py-1 min-w-0 flex flex-col justify-between"
+                        style={{ borderColor: posterColorway.rule }}
+                      >
                         <div
-                          className={`rounded-2xl p-2.5 sm:p-3 flex flex-col justify-between min-w-0 text-[#080b14] ${
-                            place.totalFlaggedAndStalledPhp > 0
-                              ? 'bg-[#ff7a86]'
-                              : 'bg-[#4cc38a]'
-                          }`}
+                          className="text-[8.5px] font-mono-num uppercase tracking-[0.08em]"
+                          style={{ color: posterColorway.inkMuted }}
                         >
-                          <div className="text-[8.5px] sm:text-[9px] font-mono-num font-bold tracking-[0.06em] uppercase text-[#080b14]/70">
-                            Direct COA + 0%
+                          Direct COA + 0%
+                        </div>
+                        <div className="bento-cqi min-w-0 w-full mt-0.5">
+                          <FitMetric
+                            text={formatPesoCompact(animTotalRisk)}
+                            variant="heavy"
+                            fill={82}
+                            minPx={22}
+                            maxPx={38}
+                            className="animate-num-pop"
+                          />
+                        </div>
+                        <div className="mt-1.5 space-y-1">
+                          <div
+                            className="h-[2.5px] w-full overflow-hidden flex gap-[1px]"
+                            style={{ backgroundColor: posterColorway.rule }}
+                          >
+                            {coa.directSpendingFlagsPhp > 0 && (
+                              <div
+                                className="h-full"
+                                style={{
+                                  width: `${Math.max(5, coaSplitPct)}%`,
+                                  backgroundColor: posterColorway.alert,
+                                }}
+                              />
+                            )}
+                            {dpwh.stalledBudgetPhp > 0 && (
+                              <div
+                                className="h-full flex-1"
+                                style={{ backgroundColor: posterColorway.ochre }}
+                              />
+                            )}
                           </div>
-                          <div className="bento-cqi min-w-0 w-full my-0.5">
-                            <FitMetric
-                              text={formatPesoCompact(animTotalRisk)}
-                              variant="heavy"
-                              fill={84}
-                              minPx={22}
-                              maxPx={40}
-                              className="animate-num-pop text-[#080b14]"
-                            />
-                          </div>
-                          <div className="text-[9px] sm:text-[9.5px] font-mono-num font-semibold text-[#080b14]/85 truncate">
+                          <div
+                            className="text-[9px] font-mono-num leading-tight"
+                            style={{ color: posterColorway.inkMuted }}
+                          >
                             {formatPesoCompact(coa.directSpendingFlagsPhp)} COA · {formatPesoCompact(dpwh.stalledBudgetPhp)} 0%
                           </div>
                         </div>
                       </div>
-
-                      {/* Row 2: 3 Compact Tinted Bento Tiles */}
-                      <div className="story-stagger-2 grid grid-cols-3 gap-1.5 sm:gap-2">
-                        <div className="rounded-xl bg-[#151d32] border border-[#7aa8ff]/25 p-2 min-w-0">
-                          <div className="text-[8px] font-mono-num uppercase tracking-[0.05em] text-white/60 truncate">
-                            COA CY {coa.latestYear}
-                          </div>
-                          <div className={`font-heading font-bold text-xs sm:text-[13px] mt-0.5 truncate ${opinionToneClass}`}>
-                            {coa.opinion}
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl bg-[#f2f0ea] text-[#080b14] p-2 min-w-0">
-                          <div className="text-[8px] font-mono-num uppercase tracking-[0.05em] text-[#080b14]/65 truncate">
-                            0% Works
-                          </div>
-                          <div className="font-heading font-bold text-xs sm:text-[13px] mt-0.5 truncate font-mono-num">
-                            {dpwh.stalledCount.toLocaleString()}
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl bg-[#131927] border border-white/12 p-2 min-w-0">
-                          <div className="text-[8px] font-mono-num uppercase tracking-[0.05em] text-white/60 truncate">
-                            {isNational ? 'Cities' : 'Place Twin'}
-                          </div>
-                          <div className="font-heading font-bold text-xs sm:text-[13px] text-white mt-0.5 truncate">
-                            {isNational
-                              ? dataset.summary.cities.toLocaleString()
-                              : place.placeTwin?.name ?? peerRankText}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Row 3: Proportional Infrastructure Mix Bar */}
-                      <div className="story-stagger-3 rounded-xl bg-white/[0.035] border border-white/10 p-2.5 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-[8.5px] font-mono-num">
-                          <span className="uppercase tracking-[0.06em] text-white/65">
-                            Built infrastructure mix
-                          </span>
-                          <span className="text-white/80">
-                            {formatPesoCompact(dpwh.completedBudgetPhp)} budget
-                          </span>
-                        </div>
-                        <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden flex gap-[2px]">
-                          {infraSegments.map((seg) =>
-                            seg.count > 0 ? (
-                              <div
-                                key={seg.label}
-                                style={{
-                                  width: `${Math.max(3, (seg.count / infraTotal) * 100)}%`,
-                                  backgroundColor: seg.color,
-                                }}
-                              />
-                            ) : null
-                          )}
-                          {otherBuilt > 0 && (
-                            <div
-                              className="bg-white/25"
-                              style={{
-                                width: `${Math.max(3, (otherBuilt / infraTotal) * 100)}%`,
-                              }}
-                            />
-                          )}
-                        </div>
-                        <div className="grid grid-cols-4 gap-1 text-[9px] font-mono-num">
-                          {infraSegments.map((seg) => (
-                            <div key={seg.label} className="flex items-center gap-1 min-w-0">
-                              <span
-                                className="w-1.5 h-1.5 rounded-full shrink-0"
-                                style={{ backgroundColor: seg.color }}
-                              />
-                              <span className="text-white/65 truncate">{seg.label}</span>
-                              <span className="text-white font-semibold shrink-0">
-                                {formatNumberCompact(seg.count)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Row 4: Full-Width Civic Profile & Scale Bar */}
-                      <div className="story-stagger-3 rounded-xl bg-[#0f1422] border border-white/14 px-2.5 py-2 space-y-1.5">
-                        <div className="flex items-baseline justify-between gap-2 min-w-0">
-                          <span className="text-[8.5px] font-mono-num uppercase tracking-[0.06em] text-white/55 shrink-0">
-                            Civic profile
-                          </span>
-                          <span className="font-heading font-bold text-xs text-[#fcd116] truncate">
-                            {isNational ? '2026 National Ledger' : wrappedRecap.personaTitle}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-4 divide-x divide-white/10 pt-1 border-t border-white/10 text-center">
-                          <div className="px-0.5 min-w-0">
-                            <div className="font-mono-num font-bold text-[10.5px] text-[#fcd116] truncate">
-                              {formatNumberCompact(eq.kidsFedYear)}
-                            </div>
-                            <div className="text-[8px] text-white/55 truncate">Lunches</div>
-                          </div>
-                          <div className="px-0.5 min-w-0">
-                            <div className="font-mono-num font-bold text-[10.5px] text-white truncate">
-                              {formatNumberCompact(eq.dialysisSessions)}
-                            </div>
-                            <div className="text-[8px] text-white/55 truncate">Dialysis</div>
-                          </div>
-                          <div className="px-0.5 min-w-0">
-                            <div className="font-mono-num font-bold text-[10.5px] text-[#4cc38a] truncate">
-                              {formatNumberCompact(eq.classrooms)}
-                            </div>
-                            <div className="text-[8px] text-white/55 truncate">Rooms</div>
-                          </div>
-                          <div className="px-0.5 min-w-0">
-                            <div className="font-mono-num font-bold text-[10.5px] text-[#7aa8ff] truncate">
-                              {workdaysShort}
-                            </div>
-                            <div className="text-[8px] text-white/55 truncate">Wage/fam</div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Card Footer */}
-                      <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono-num text-white/70 pt-0.5">
-                        <span className="font-semibold text-white">{BRAND.domain}</span>
-                        <span>WRAPPED {BRAND.year}</span>
-                      </div>
                     </div>
-                  );
-                }
 
-                /* --------------------------------------------------------- */
-                /* STYLE 2: HEADLINE — Bold statement + 2x3 accent pill grid */
-                /* --------------------------------------------------------- */
-                if (posterStyle === 'headline') {
-                  return (
-                    <div className="flex-1 min-h-0 rounded-[20px] bg-[#080b14]/94 border border-[#fcd116]/30 p-3 sm:p-4 flex flex-col justify-between gap-2 shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
-                      {/* Header */}
-                      <div className="story-stagger-1 flex items-center justify-between gap-2 min-w-0">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <WeighingScaleLogo className="w-4 h-4 shrink-0" color="#fcd116" />
-                          <span className="font-heading font-bold text-xs text-white truncate">
-                            {place.name}
-                          </span>
-                        </div>
-                        <span className="font-mono-num text-[10px] font-semibold text-[#fcd116] shrink-0">
-                          {BRAND.year} · COA CY {coa.latestYear}
-                        </span>
-                      </div>
-
-                      {/* Hero Statement */}
-                      <div className="story-stagger-2 text-left space-y-0.5 my-auto">
-                        <p className="text-xs sm:text-sm text-white/75">
-                          {isNational
-                            ? 'Across the Philippines, DPWH finished'
-                            : `In ${place.name}, DPWH finished`}
-                        </p>
-                        <div className="bento-cqi min-w-0 w-full">
-                          <FitMetric
-                            text={Math.round(animCompleted).toLocaleString()}
-                            variant="heavy"
-                            fill={82}
-                            minPx={34}
-                            maxPx={62}
-                            className="animate-num-pop text-white"
-                          />
-                        </div>
-                        <p className="font-heading font-bold text-sm sm:text-base leading-snug text-white">
-                          public works.{' '}
-                          <span className="text-[#4cc38a]">
-                            {finishRate}% of 2022–24 done.
-                          </span>
-                        </p>
-                      </div>
-
-                      {/* 2x3 Accent Grid (2 solid inverted + 4 crisp outlined) */}
-                      <div className="story-stagger-3 grid grid-cols-2 gap-1.5 sm:gap-2">
-                        <div className="rounded-xl bg-[#fcd116] text-[#080b14] px-2.5 py-2 min-w-0">
-                          <div className="text-[8px] font-mono-num font-bold uppercase tracking-[0.06em] text-[#080b14]/70">
-                            Direct COA + 0%
-                          </div>
-                          <div className="font-display text-lg sm:text-xl leading-tight truncate mt-0.5">
-                            {formatPesoCompact(animTotalRisk)}
-                          </div>
-                        </div>
-
+                    {/* 3. Crisp 2-Column Swiss Civic Ledger (Zero Ellipses; Long Names Wrap Cleanly) */}
+                    <div
+                      className="relative z-10 story-stagger-2 pt-2 border-t grid grid-cols-[0.92fr_1.08fr] text-left"
+                      style={{ borderColor: posterColorway.rule }}
+                    >
+                      {/* Left Column */}
+                      <div className="pr-2.5 min-w-0">
                         <div
-                          className={`rounded-xl px-2.5 py-2 min-w-0 text-[#080b14] ${
-                            coa.opinion === 'Unmodified' ? 'bg-[#4cc38a]' : 'bg-[#f2f0ea]'
-                          }`}
+                          className="text-[8.5px] font-mono-num font-bold uppercase tracking-[0.08em] pb-1 mb-1 border-b"
+                          style={{
+                            borderColor: posterColorway.rule,
+                            color: posterColorway.inkMuted,
+                          }}
                         >
-                          <div className="text-[8px] font-mono-num font-bold uppercase tracking-[0.06em] text-[#080b14]/70">
-                            COA Opinion
-                          </div>
-                          <div className="font-display text-lg sm:text-xl leading-tight truncate mt-0.5">
-                            {coa.opinion}
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-[#fcd116]/30 bg-white/[0.02] px-2.5 py-1.5 min-w-0">
-                          <div className="text-[8px] font-mono-num uppercase tracking-[0.05em] text-white/60">
-                            0% Progress
-                          </div>
-                          <div className="font-mono-num font-bold text-xs sm:text-sm text-white truncate mt-0.5">
-                            {dpwh.stalledCount.toLocaleString()} works
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-[#fcd116]/30 bg-white/[0.02] px-2.5 py-1.5 min-w-0">
-                          <div className="text-[8px] font-mono-num uppercase tracking-[0.05em] text-white/60">
-                            Roads &amp; Flood
-                          </div>
-                          <div className="font-mono-num font-bold text-xs sm:text-sm text-white truncate mt-0.5">
-                            {roadsAndBridgesBuilt.toLocaleString()} · {infra.floodBuilt.toLocaleString()}
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-[#fcd116]/30 bg-white/[0.02] px-2.5 py-1.5 min-w-0">
-                          <div className="text-[8px] font-mono-num uppercase tracking-[0.05em] text-white/60">
-                            Wage Days / Fam
-                          </div>
-                          <div className="font-mono-num font-bold text-xs sm:text-sm text-[#7aa8ff] truncate mt-0.5">
-                            {formatWorkdays(wrappedRecap.familyWorkdaysLost)}
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-[#fcd116]/30 bg-white/[0.02] px-2.5 py-1.5 min-w-0">
-                          <div className="text-[8px] font-mono-num uppercase tracking-[0.05em] text-white/60">
-                            {isNational ? 'Places Indexed' : 'Place Twin'}
-                          </div>
-                          <div className="font-heading font-bold text-xs sm:text-sm text-white truncate mt-0.5">
-                            {isNational
-                              ? dataset.summary.totalPlaces.toLocaleString()
-                              : place.placeTwin?.name ?? peerRankText}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Scale Metadata + Footer */}
-                      <div className="space-y-1.5 pt-1 border-t border-white/12">
-                        <div className="text-[8.5px] font-mono-num text-white/65 truncate">
-                          SCALE: {formatNumberCompact(eq.kidsFedYear)} LUNCHES · {formatNumberCompact(eq.dialysisSessions)} DIALYSIS · {formatNumberCompact(eq.classrooms)} ROOMS
-                        </div>
-                        <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono-num text-white/75">
-                          <span className="font-semibold text-white">{BRAND.domain}</span>
-                          <span>WRAPPED {BRAND.year}</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                }
-
-                /* --------------------------------------------------------- */
-                /* STYLE 3: POSTER — Swiss archival broadsheet ledger poster */
-                /* --------------------------------------------------------- */
-                return (
-                  <div className="flex-1 min-h-0 rounded-[20px] bg-[#f3efe4] text-[#080b14] p-3 sm:p-3.5 flex flex-col justify-between gap-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
-                    {/* Poster Header */}
-                    <div className="story-stagger-1 flex items-center justify-between gap-2 pb-2 border-b border-[#080b14]/20 min-w-0">
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <div className="w-8 h-8 rounded-lg bg-[#080b14] flex items-center justify-center shrink-0">
-                          <WeighingScaleLogo className="w-5 h-5" color="#fcd116" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h3 className="font-display text-[20px] sm:text-[25px] leading-[0.98] text-[#080b14] truncate">
-                            {place.name}
-                          </h3>
-                          <p className="text-[9px] font-mono-num text-[#080b14]/65 truncate mt-0.5">
-                            {locationSubtitle}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="px-2 py-1 rounded-full bg-[#080b14] text-[#fcd116] font-mono-num font-bold text-[9px] shrink-0">
-                        COA {coa.latestYear} · {coa.opinion}
-                      </span>
-                    </div>
-
-                    {/* 2-Column Broadsheet Index */}
-                    <div className="story-stagger-2 grid grid-cols-2 gap-x-3 text-left py-1">
-                      <div className="min-w-0">
-                        <div className="text-[8.5px] font-mono-num font-bold uppercase tracking-[0.07em] text-[#080b14]/60 mb-1">
-                          {isNational ? 'Top finishing' : 'What got built'}
+                          {isNational ? 'Top rated cities' : 'Built · DPWH'}
                         </div>
                         {isNational ? (
-                          <ol className="space-y-0.5 text-[10px] leading-tight">
+                          <ol className="space-y-1 text-[10px] leading-snug">
                             {topPerformingCities.slice(0, 4).map((city, idx) => (
-                              <li key={city.id} className="flex items-baseline justify-between gap-1">
-                                <span className="truncate font-medium">
-                                  {idx + 1}. {city.name}
-                                </span>
-                                <span className="font-mono-num font-bold shrink-0">
-                                  {city.finishRatePct}%
-                                </span>
+                              <li key={city.id}>
+                                <button
+                                  type="button"
+                                  data-interactive="true"
+                                  onClick={() => void jumpToPlaceById(city.id)}
+                                  className="w-full flex items-baseline justify-between gap-1 text-left cursor-pointer hover:opacity-75 transition-opacity"
+                                >
+                                  <span className="leading-tight">
+                                    <span
+                                      className="font-mono-num font-bold mr-1"
+                                      style={{ color: posterColorway.positive }}
+                                    >
+                                      {idx + 1}
+                                    </span>
+                                    {city.name}
+                                  </span>
+                                  <span
+                                    className="font-mono-num font-semibold shrink-0 tabular-nums"
+                                    style={{ color: posterColorway.positive }}
+                                  >
+                                    {city.finishRatePct.toFixed(1)}%
+                                  </span>
+                                </button>
                               </li>
                             ))}
                           </ol>
                         ) : (
-                          <ol className="space-y-0.5 text-[10px] leading-tight">
-                            <li className="flex justify-between gap-1">
-                              <span className="truncate">1. Roads &amp; bridges</span>
-                              <strong className="font-mono-num">{roadsAndBridgesBuilt.toLocaleString()}</strong>
-                            </li>
-                            <li className="flex justify-between gap-1">
-                              <span className="truncate">2. Flood control</span>
-                              <strong className="font-mono-num">{infra.floodBuilt.toLocaleString()}</strong>
-                            </li>
-                            <li className="flex justify-between gap-1">
-                              <span className="truncate">3. Schools</span>
-                              <strong className="font-mono-num">{infra.schoolsBuilt.toLocaleString()}</strong>
-                            </li>
-                            <li className="flex justify-between gap-1">
-                              <span className="truncate">4. Health &amp; water</span>
-                              <strong className="font-mono-num">{healthAndWaterBuilt.toLocaleString()}</strong>
-                            </li>
-                          </ol>
+                          <dl className="space-y-1 text-[10px] leading-snug">
+                            <div className="flex justify-between gap-1.5">
+                              <dt style={{ color: posterColorway.inkMuted }}>Roads/Bridges</dt>
+                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                                {roadsAndBridgesBuilt.toLocaleString()}
+                              </dd>
+                            </div>
+                            <div className="flex justify-between gap-1.5">
+                              <dt style={{ color: posterColorway.inkMuted }}>Flood Ctrl</dt>
+                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                                {infra.floodBuilt.toLocaleString()}
+                              </dd>
+                            </div>
+                            <div className="flex justify-between gap-1.5">
+                              <dt style={{ color: posterColorway.inkMuted }}>Schools</dt>
+                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                                {infra.schoolsBuilt.toLocaleString()}
+                              </dd>
+                            </div>
+                            <div className="flex justify-between gap-1.5">
+                              <dt style={{ color: posterColorway.inkMuted }}>Health/Water</dt>
+                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                                {healthAndWaterBuilt.toLocaleString()}
+                              </dd>
+                            </div>
+                          </dl>
                         )}
                       </div>
 
-                      <div className="min-w-0">
-                        <div className="text-[8.5px] font-mono-num font-bold uppercase tracking-[0.07em] text-[#080b14]/60 mb-1">
-                          {isNational ? 'Highest direct + 0%' : 'Audit & context'}
+                      {/* Right Column */}
+                      <div
+                        className="pl-2.5 border-l min-w-0"
+                        style={{ borderColor: posterColorway.rule }}
+                      >
+                        <div
+                          className="text-[8.5px] font-mono-num font-bold uppercase tracking-[0.08em] pb-1 mb-1 border-b"
+                          style={{
+                            borderColor: posterColorway.rule,
+                            color: posterColorway.inkMuted,
+                          }}
+                        >
+                          {isNational ? 'Highest direct + 0%' : 'Audit & Context'}
                         </div>
                         {isNational ? (
-                          <ol className="space-y-0.5 text-[10px] leading-tight">
+                          <ol className="space-y-1 text-[10px] leading-snug">
                             {topMoneyLeftCities.slice(0, 4).map((city, idx) => (
-                              <li key={city.id} className="flex items-baseline justify-between gap-1">
-                                <span className="truncate font-medium">
-                                  {idx + 1}. {city.name}
-                                </span>
-                                <span className="font-mono-num font-bold shrink-0">
-                                  {formatPesoCompact(city.moneyLeftHangingPhp)}
-                                </span>
+                              <li key={city.id}>
+                                <button
+                                  type="button"
+                                  data-interactive="true"
+                                  onClick={() => void jumpToPlaceById(city.id)}
+                                  className="w-full flex items-baseline justify-between gap-1 text-left cursor-pointer hover:opacity-75 transition-opacity"
+                                >
+                                  <span className="leading-tight">
+                                    <span
+                                      className="font-mono-num font-bold mr-1"
+                                      style={{ color: posterColorway.alert }}
+                                    >
+                                      {idx + 1}
+                                    </span>
+                                    {city.name}
+                                  </span>
+                                  <span
+                                    className="font-mono-num font-semibold shrink-0 tabular-nums"
+                                    style={{ color: posterColorway.accent }}
+                                  >
+                                    {formatPesoCompact(city.moneyLeftHangingPhp)}
+                                  </span>
+                                </button>
                               </li>
                             ))}
                           </ol>
                         ) : (
-                          <dl className="space-y-0.5 text-[10px] leading-tight">
-                            <div className="flex justify-between gap-1">
-                              <dt className="truncate">Direct COA</dt>
-                              <dd className="font-mono-num font-bold shrink-0">
-                                {formatPesoCompact(coa.directSpendingFlagsPhp)}
+                          <dl className="space-y-1 text-[10px] leading-snug">
+                            <div className="flex justify-between gap-1.5">
+                              <dt style={{ color: posterColorway.inkMuted }}>0% Works</dt>
+                              <dd
+                                className="font-mono-num font-semibold shrink-0 tabular-nums"
+                                style={{ color: posterColorway.accent }}
+                              >
+                                {dpwh.stalledCount.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-1">
-                              <dt className="truncate">0% DPWH</dt>
-                              <dd className="font-mono-num font-bold shrink-0">
-                                {formatPesoCompact(dpwh.stalledBudgetPhp)}
+                            <div className="flex justify-between gap-1.5">
+                              <dt style={{ color: posterColorway.inkMuted }}>₱48M–100M</dt>
+                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                                {dpwh.thresholdClusterCount.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-1">
-                              <dt className="truncate">₱48M–100M</dt>
-                              <dd className="font-mono-num font-bold shrink-0">
-                                {dpwh.thresholdClusterCount.toLocaleString()} works
+                            <div className="flex justify-between gap-1.5">
+                              <dt style={{ color: posterColorway.inkMuted }}>Top 1 Share</dt>
+                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                                {dpwh.top1ContractorSharePct > 0 ? `${dpwh.top1ContractorSharePct}%` : '—'}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-1">
-                              <dt className="truncate">Twin</dt>
-                              <dd className="font-semibold truncate max-w-[82px] text-right">
-                                {place.placeTwin?.name ?? peerRankText}
+                            <div className="flex justify-between items-start gap-1.5">
+                              <dt className="shrink-0" style={{ color: posterColorway.inkMuted }}>
+                                Twin
+                              </dt>
+                              <dd className="font-semibold text-right leading-[1.15]">
+                                {place.placeTwin ? place.placeTwin.name : peerRankText}
                               </dd>
                             </div>
                           </dl>
@@ -1906,141 +2022,259 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       </div>
                     </div>
 
-                    {/* 3 Stacked Ruled Ledger Rows (Swiss Typographic Poster) */}
-                    <div className="story-stagger-3 divide-y divide-[#080b14]/20 border-y border-[#080b14]/25">
-                      <div className="py-1.5 flex items-baseline justify-between gap-2">
-                        <span className="text-[9px] font-mono-num font-bold uppercase tracking-[0.07em] text-[#080b14]/70">
-                          DPWH Finished
+                    {/* 4. Stamped 9-Year COA Audit Trail (2017–25) */}
+                    {hasAuditHistory && (
+                      <div
+                        className="relative z-10 story-stagger-3 flex items-center justify-between gap-2 pt-2 border-t shrink-0"
+                        style={{ borderColor: posterColorway.rule }}
+                      >
+                        <span
+                          className="text-[8.5px] font-mono-num uppercase tracking-[0.08em] shrink-0"
+                          style={{ color: posterColorway.inkMuted }}
+                        >
+                          COA 17–25
                         </span>
-                        <span className="font-display text-[28px] sm:text-[34px] leading-[0.95] text-[#080b14]">
-                          {Math.round(animCompleted).toLocaleString()}
+                        <div className="grid grid-cols-9 gap-1 flex-1 max-w-[235px]">
+                          {AUDIT_YEARS.map((yr) => {
+                            const { bg, ink, code } = opinionTileStyle(
+                              opinionByYear.get(yr),
+                              posterColorway
+                            );
+                            return (
+                              <div
+                                key={yr}
+                                className="h-3.5 rounded-[2px] flex items-center justify-center font-mono-num font-bold text-[7.5px]"
+                                style={{ backgroundColor: bg, color: ink }}
+                                title={`CY ${yr}: ${opinionByYear.get(yr) ?? 'No record'}`}
+                              >
+                                {code}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 5. Perforated Receipt Cut Line + 4-Up Scale Equivalent Receipt */}
+                    <div className="relative z-10 story-stagger-3 pt-2 shrink-0">
+                      {/* Tactile perforated cut divider */}
+                      <div
+                        className="relative border-t border-dashed mb-1.5"
+                        style={{ borderColor: posterColorway.rule }}
+                      />
+
+                      <div
+                        className="flex items-baseline justify-between gap-2 mb-1 text-[8.5px] font-mono-num uppercase tracking-[0.07em]"
+                        style={{ color: posterColorway.inkMuted }}
+                      >
+                        <span className="font-bold" style={{ color: posterColorway.ink }}>
+                          Scale Equivalent
                         </span>
+                        <span>Not cash to spend</span>
                       </div>
 
-                      <div className="py-1.5 flex items-baseline justify-between gap-2">
-                        <span className="text-[9px] font-mono-num font-bold uppercase tracking-[0.07em] text-[#080b14]/70">
-                          Direct COA + 0%
-                        </span>
-                        <span className="font-display text-[28px] sm:text-[34px] leading-[0.95] text-[#b41826]">
-                          {formatPesoCompact(animTotalRisk)}
-                        </span>
-                      </div>
-
-                      <div className="py-1.5 flex items-baseline justify-between gap-2">
-                        <span className="text-[9px] font-mono-num font-bold uppercase tracking-[0.07em] text-[#080b14]/70">
-                          2022–24 Finish Rate
-                        </span>
-                        <span className="font-display text-[28px] sm:text-[34px] leading-[0.95] text-[#0b5d3b]">
-                          {finishRate}%
-                        </span>
+                      <div
+                        className="grid grid-cols-4 divide-x text-center py-1.5 border"
+                        style={{
+                          backgroundColor: posterColorway.well,
+                          borderColor: posterColorway.rule,
+                        }}
+                      >
+                        <div className="px-1">
+                          <div
+                            className="font-mono-num font-bold text-[11px] tabular-nums"
+                            style={{ color: posterColorway.accent }}
+                          >
+                            {formatNumberCompact(eq.kidsFedYear)}
+                          </div>
+                          <div className="text-[8px]" style={{ color: posterColorway.inkMuted }}>
+                            Lunches
+                          </div>
+                        </div>
+                        <div className="px-1" style={{ borderColor: posterColorway.rule }}>
+                          <div className="font-mono-num font-bold text-[11px] tabular-nums">
+                            {formatNumberCompact(eq.dialysisSessions)}
+                          </div>
+                          <div className="text-[8px]" style={{ color: posterColorway.inkMuted }}>
+                            Dialysis
+                          </div>
+                        </div>
+                        <div className="px-1" style={{ borderColor: posterColorway.rule }}>
+                          <div
+                            className="font-mono-num font-bold text-[11px] tabular-nums"
+                            style={{ color: posterColorway.positive }}
+                          >
+                            {formatNumberCompact(eq.classrooms)}
+                          </div>
+                          <div className="text-[8px]" style={{ color: posterColorway.inkMuted }}>
+                            Rooms
+                          </div>
+                        </div>
+                        <div className="px-1" style={{ borderColor: posterColorway.rule }}>
+                          <div
+                            className="font-mono-num font-bold text-[11px] tabular-nums"
+                            style={{ color: posterColorway.ochre }}
+                          >
+                            {workdaysShort}
+                          </div>
+                          <div className="text-[8px]" style={{ color: posterColorway.inkMuted }}>
+                            Wage/fam
+                          </div>
+                        </div>
                       </div>
                     </div>
 
-                    {/* Scale Line + Poster Colophon */}
-                    <div className="space-y-1 pt-0.5">
-                      <div className="text-[8.5px] font-mono-num text-[#080b14]/70 truncate">
-                        Scale: {formatNumberCompact(eq.kidsFedYear)} lunches · {formatNumberCompact(eq.dialysisSessions)} dialysis · {formatNumberCompact(eq.classrooms)} rooms · {workdaysShort}/fam
+                    {/* 6. Trading-Card Seal + Colorway Picker & Save Actions */}
+                    <div
+                      className="relative z-40 story-stagger-4 space-y-2 pt-1.5 border-t shrink-0"
+                      style={{ borderColor: posterColorway.rule }}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[9px] font-mono-num">
+                        <div className="flex items-center gap-1.5">
+                          <WeighingScaleLogo className="w-3.5 h-3.5" color={posterColorway.accent} />
+                          <span className="font-heading font-bold text-[10.5px]">
+                            {BRAND.name}
+                          </span>
+                          <span style={{ color: posterColorway.inkMuted }}>{BRAND.year}</span>
+                        </div>
+                        <span className="font-semibold" style={{ color: posterColorway.ink }}>
+                          {BRAND.domain}
+                        </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono-num font-bold text-[#080b14]">
-                        <span>{BRAND.domain}</span>
-                        <span>WRAPPED {BRAND.year}</span>
-                      </div>
+
+                      {!captureReferences && (
+                        <div data-interactive="true" className="lg:hidden space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              {POSTER_COLORWAYS.map((cw) => {
+                                const sel = posterColorway.id === cw.id;
+                                return (
+                                  <button
+                                    key={cw.id}
+                                    type="button"
+                                    title={cw.name}
+                                    aria-label={`Choose ${cw.name} poster stock`}
+                                    onClick={() => setPosterColorway(cw)}
+                                    className={`w-5 h-5 rounded-full transition-transform cursor-pointer border ${
+                                      sel ? 'scale-115 ring-2 ring-offset-1' : 'opacity-80'
+                                    }`}
+                                    style={{
+                                      backgroundColor: cw.swatch,
+                                      borderColor: posterColorway.rule,
+                                    }}
+                                  />
+                                );
+                              })}
+                            </div>
+                            <span
+                              className="text-[9.5px] font-mono-num"
+                              style={{ color: posterColorway.inkMuted }}
+                            >
+                              {posterColorway.name}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={handleDownloadPng}
+                              disabled={exporting}
+                              className="py-2 px-3 rounded-full font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              style={{
+                                backgroundColor: posterColorway.stampBg,
+                                color: posterColorway.stampInk,
+                              }}
+                            >
+                              <Download className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                              <span>{exporting ? 'Saving PNG' : 'Download PNG'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleShare}
+                              disabled={exporting}
+                              className="py-2 px-3 rounded-full border font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              style={{
+                                backgroundColor: posterColorway.well,
+                                borderColor: posterColorway.rule,
+                                color: posterColorway.ink,
+                              }}
+                            >
+                              <Share2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                              <span>Share</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
+                  </>
                 );
               })()}
-
-              {/* Slide 5 Interactive Controls (Hidden when capturing PNG; z-40 above edge strips) */}
-              {!captureReferences && (
-                <div
-                  data-interactive="true"
-                  className="relative z-40 shrink-0 space-y-1.5"
-                >
-                  {/* Style Switcher (Bento · Headline · Poster) */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex items-center rounded-full bg-white/[0.08] border border-white/14 p-0.5">
-                      {POSTER_STYLES.map((st) => (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => setPosterStyle(st.id)}
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
-                            posterStyle === st.id
-                              ? 'bg-[#fcd116] text-[#080b14]'
-                              : 'text-white/75 hover:text-white'
-                          }`}
-                        >
-                          {st.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="lg:hidden flex items-center gap-1 pr-0.5 shrink-0">
-                      {HEATWAVE_PALETTES.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          title={p.name}
-                          onClick={() => setActivePalette(p)}
-                          className={`w-4 h-4 rounded-full cursor-pointer ${
-                            activePalette.id === p.id
-                              ? 'ring-2 ring-white'
-                              : 'opacity-70'
-                          }`}
-                          style={{
-                            background: `linear-gradient(135deg, ${p.colors[1]}, ${p.colors[2]}, ${p.colors[3]})`,
-                          }}
-                          aria-label={`Switch theme to ${p.name}`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Mobile-Only Download & Share Row */}
-                  <div className="lg:hidden flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleDownloadPng}
-                      disabled={exporting}
-                      className="flex-1 py-2 px-3 rounded-full bg-[#fcd116] text-[#080b14] font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
-                      <span>{exporting ? 'Saving PNG' : 'Save image'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleShare}
-                      disabled={exporting}
-                      className="py-2 px-4 rounded-full bg-white/15 text-white font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                    >
-                      <Share2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
-                      <span>Share</span>
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>
 
         {captureReferences ? (
-          <div className="relative z-30 shrink-0 bg-[#080b12] border-t border-white/15 px-3.5 py-2 text-[8.5px] leading-[1.4] text-white/80 text-left space-y-1">
-            <div className="flex items-baseline justify-between gap-2 border-b border-white/10 pb-1">
-              <span className="font-semibold text-white">
+          <div
+            className="relative z-30 shrink-0 border-t px-3.5 py-2 text-[8px] leading-[1.38] text-left space-y-0.5"
+            style={
+              slide === TOTAL_SLIDES - 1
+                ? {
+                    backgroundColor: posterColorway.well,
+                    borderColor: posterColorway.rule,
+                    color: posterColorway.inkMuted,
+                  }
+                : {
+                    backgroundColor: '#080b12',
+                    borderColor: 'rgba(255,255,255,0.15)',
+                    color: 'rgba(255,255,255,0.78)',
+                  }
+            }
+          >
+            <div
+              className="flex items-baseline justify-between gap-2 border-b pb-0.5"
+              style={{
+                borderColor:
+                  slide === TOTAL_SLIDES - 1
+                    ? posterColorway.rule
+                    : 'rgba(255,255,255,0.1)',
+              }}
+            >
+              <span
+                className="font-semibold"
+                style={{
+                  color:
+                    slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#ffffff',
+                }}
+              >
                 Public Records · COA CY {coa.latestYear} ({coa.opinion}) &amp; DPWH FY 2022–2025
               </span>
-              <span className="font-mono-num text-[8px] text-white/60 shrink-0">
+              <span className="font-mono-num text-[7.5px] shrink-0">
                 {dataset.generatedAt.slice(0, 10)}
               </span>
             </div>
             <div>
-              <span className="font-semibold text-white/95">Data sources: </span>
+              <strong
+                style={{
+                  color:
+                    slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#ffffff',
+                }}
+              >
+                Data sources:{' '}
+              </strong>
               BetterGovPH on Hugging Face (coa-audits, dpwh-transparency-data, critical-facilities) · PSA OpenSTAT (2024 Census, 2023 FIES) · DOLE-NWPC.
             </div>
             {((place.coa.topFindings && place.coa.topFindings.length > 0) ||
               (place.dpwh.topFlagged && place.dpwh.topFlagged.length > 0)) && (
-              <div className="text-white/70 font-mono-num text-[8px]">
-                <span className="font-sans font-semibold text-white/90">Refs: </span>
+              <div className="font-mono-num text-[7.5px]">
+                <strong
+                  className="font-sans"
+                  style={{
+                    color:
+                      slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#ffffff',
+                  }}
+                >
+                  Refs:{' '}
+                </strong>
                 {(place.coa.topFindings ?? [])
                   .slice(0, 2)
                   .map((f) => `${f.sourceFile}${f.sourcePage ? ` p.${f.sourcePage}` : ''}`)
@@ -2054,18 +2288,27 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                   : ''}
               </div>
             )}
-            <div className="text-white/65">
-              <span className="font-semibold text-white/85">How to read: </span>
+            <div>
+              <strong
+                style={{
+                  color:
+                    slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#ffffff',
+                }}
+              >
+                How to read:{' '}
+              </strong>
               LGU audits &amp; national DPWH works are separate offices; DPWH amounts are contract budgets (not cash paid); {formatPesoCompact(coa.bookkeepingNotesPhp)} in property/ledger notes excluded from scale. Not a finding of wrongdoing. Verify at {BRAND.domain}/method.
             </div>
           </div>
         ) : (
-          /* QUIET PLAIN-ENGLISH SOURCE & FAIRNESS NOTE */
-          <div className="relative z-20 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-0.5 text-center shrink-0">
-            <p className="text-[9px] sm:text-[10px] font-mono-num leading-[1.3] text-white/65 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {QUIET_FAIRNESS_NOTE}
-            </p>
-          </div>
+          /* QUIET PLAIN-ENGLISH SOURCE & FAIRNESS NOTE (Slides 0–4) */
+          slide < TOTAL_SLIDES - 1 && (
+            <div className="relative z-20 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-0.5 text-center shrink-0">
+              <p className="text-[9px] sm:text-[10px] font-mono-num leading-[1.3] text-white/65 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                {QUIET_FAIRNESS_NOTE}
+              </p>
+            </div>
+          )
         )}
 
         {/* In-App Browser Long-Press PNG Save Modal */}
@@ -2231,68 +2474,74 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           ))}
         </div>
 
-        {/* Poster Style Selector (Slide 5) */}
-        {slide === TOTAL_SLIDES - 1 && (
+        {/* Desktop Studio Palette / Colorway Selector */}
+        {slide === TOTAL_SLIDES - 1 ? (
           <div className="space-y-2 pt-2 border-t border-[#f2f0ea]/[0.08]">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#9ea6b8]">Poster style</span>
-              <span className="font-mono-num text-[11px] text-[#fcd116] capitalize">
-                {posterStyle}
+              <span className="text-[#9ea6b8]">Poster stock</span>
+              <span className="font-mono-num text-[11px] text-[#fcd116]">
+                {posterColorway.name}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-1">
-              {POSTER_STYLES.map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setPosterStyle(st.id)}
-                  className={`h-8 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-                    posterStyle === st.id
-                      ? 'bg-[#fcd116] border-[#fcd116] text-[#080b14] font-semibold'
-                      : 'bg-[#131824] border-[#f2f0ea]/[0.08] text-[#9ea6b8] hover:text-[#f2f0ea]'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              ))}
+            <div className="grid grid-cols-2 gap-1.5">
+              {POSTER_COLORWAYS.map((cw) => {
+                const sel = posterColorway.id === cw.id;
+                return (
+                  <button
+                    key={cw.id}
+                    type="button"
+                    onClick={() => setPosterColorway(cw)}
+                    className={`h-8 px-2 rounded-lg border flex items-center gap-1.5 text-[10.5px] transition-colors cursor-pointer ${
+                      sel
+                        ? 'bg-[#1a2030] border-[#fcd116] text-[#f2f0ea] font-medium'
+                        : 'bg-[#131824] border-[#f2f0ea]/[0.08] text-[#9ea6b8] hover:text-[#f2f0ea]'
+                    }`}
+                  >
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                      style={{ backgroundColor: cw.swatch }}
+                    />
+                    <span className="truncate">{cw.name.split(' ')[0]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2 pt-2 border-t border-[#f2f0ea]/[0.08]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[#9ea6b8]">PH Flag palette</span>
+              <span className="font-mono-num text-[11px] text-[#8e97ab]">
+                {activePalette.name}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {HEATWAVE_PALETTES.map((p) => {
+                const sel = activePalette.id === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setActivePalette(p)}
+                    className={`h-9 px-2 rounded-lg border flex items-center gap-1.5 text-[11px] transition-colors cursor-pointer ${
+                      sel
+                        ? 'bg-[#1a2030] border-[#fcd116] text-[#f2f0ea] font-medium'
+                        : 'bg-[#131824] border-[#f2f0ea]/[0.08] text-[#9ea6b8] hover:text-[#f2f0ea]'
+                    }`}
+                  >
+                    <span
+                      className="w-3 h-3 rounded shrink-0"
+                      style={{
+                        background: `linear-gradient(135deg, ${p.colors[1]}, ${p.colors[2]}, ${p.colors[3]})`,
+                      }}
+                    />
+                    <span>{p.name.split(' ')[0]}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
-
-        {/* PH Flag Palette Selector */}
-        <div className="space-y-2 pt-2 border-t border-[#f2f0ea]/[0.08]">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[#9ea6b8]">PH Flag palette</span>
-            <span className="font-mono-num text-[11px] text-[#8e97ab]">
-              {activePalette.name}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {HEATWAVE_PALETTES.map((p) => {
-              const sel = activePalette.id === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setActivePalette(p)}
-                  className={`h-9 px-2 rounded-lg border flex items-center gap-1.5 text-[11px] transition-colors cursor-pointer ${
-                    sel
-                      ? 'bg-[#1a2030] border-[#fcd116] text-[#f2f0ea] font-medium'
-                      : 'bg-[#131824] border-[#f2f0ea]/[0.08] text-[#9ea6b8] hover:text-[#f2f0ea]'
-                  }`}
-                >
-                  <span
-                    className="w-3 h-3 rounded shrink-0"
-                    style={{
-                      background: `linear-gradient(135deg, ${p.colors[1]}, ${p.colors[2]}, ${p.colors[3]})`,
-                    }}
-                  />
-                  <span>{p.name.split(' ')[0]}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
 
         {/* Direct Export Actions */}
         <div className="pt-2 border-t border-[#f2f0ea]/[0.08] space-y-2">
@@ -2303,7 +2552,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
             className="w-full h-10 px-3 rounded-lg bg-[#fcd116] hover:bg-[#f0c50f] active:scale-[0.98] text-[#080b14] font-semibold text-xs flex items-center justify-center gap-2 transition-[background-color,transform] cursor-pointer disabled:opacity-60"
           >
             <Download className="w-4 h-4" strokeWidth={1.5} />
-            <span>{exporting ? 'Saving 1080×1920 PNG' : 'Download 1080×1920 PNG'}</span>
+            <span>{exporting ? 'Saving PNG poster' : 'Save PNG Poster'}</span>
           </button>
           <button
             type="button"
