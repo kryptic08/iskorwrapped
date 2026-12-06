@@ -1,16 +1,29 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowLeftRight,
   ArrowUpRight,
+  Building2,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   Download,
+  GraduationCap,
+  HeartPulse,
+  Layers,
   Pause,
   Play,
+  Route,
+  School,
   Share2,
+  Utensils,
   Volume2,
   VolumeX,
+  Wallet,
+  Waves,
   X,
 } from 'lucide-react';
 import type { HeatwavePalette, PlaceRecord, PlacesDataset } from '../types';
@@ -174,7 +187,7 @@ function opinionTileStyle(
     return { bg: palette.positive, ink: '#080b14', code: 'U' };
   }
   if (low.includes('adverse')) return { bg: palette.alert, ink: '#ffffff', code: 'A' };
-  if (low.includes('disclaimer')) return { bg: palette.alert, ink: '#ffffff', code: 'D' };
+  if (low.includes('disclaimer')) return { bg: palette.accentSoft, ink: '#080b14', code: 'D' };
   if (low.includes('qualified') || low.includes('modified')) {
     return { bg: palette.ochre, ink: '#080b14', code: 'Q' };
   }
@@ -632,7 +645,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
             {/* Spotify-Wrapped diagonal stepped ribbon slash across the top masthead */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-[34%] overflow-hidden"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[38%] overflow-hidden"
             >
               {[0, 1, 2, 3].map((i) => (
                 <div
@@ -640,9 +653,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                   className="absolute shadow-[0_12px_28px_rgba(0,0,0,0.55)]"
                   style={{
                     width: '148%',
-                    height: `${54 - i * 6}px`,
+                    height: `${60 - i * 6}px`,
                     left: '-24%',
-                    top: `${-16 + i * 32}px`,
+                    top: `${-8 + i * 36}px`,
                     transform: 'rotate(-11deg)',
                     background: `linear-gradient(95deg, ${activePalette.colors[0]}ee 0%, ${
                       i % 2 === 0 ? activePalette.colors[1] : activePalette.colors[2]
@@ -654,13 +667,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               ))}
             </div>
 
-            {/* Calm dark velvet center scrim keeping diagonal ribbon punch at top while sharpening scoreboard/ledger legibility */}
+            {/* Calm dark velvet scrim: vibrant ribbons behind masthead, pure deep obsidian open stage below */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0"
               style={{
                 background:
-                  'linear-gradient(180deg, rgba(7,9,15,0.20) 0%, rgba(7,9,15,0.44) 17%, rgba(7,9,15,0.88) 31%, rgba(7,9,15,0.92) 70%, rgba(7,9,15,0.97) 100%)',
+                  'linear-gradient(180deg, rgba(7,9,15,0.16) 0%, rgba(7,9,15,0.40) 20%, rgba(7,9,15,0.92) 34%, rgba(7,9,15,0.96) 70%, rgba(7,9,15,0.99) 100%)',
               }}
             />
 
@@ -1617,13 +1630,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           )}
 
           {/* ================================================================= */}
-          {/* SLIDE 5: SPOTIFY-WRAPPED DARK-THERMAL EDITORIAL RECEIPT POSTER    */}
+          {/* SLIDE 5: SPOTIFY-WRAPPED OPEN DARK EDITORIAL POSTER               */}
           {/* ================================================================= */}
           {slide === 5 && (
             <div
               key={`s5-${place.id}`}
               className={`relative flex-1 min-h-0 px-4 sm:px-5 ${
-                captureReferences ? 'pt-5 pb-2.5' : 'pt-2 pb-2'
+                captureReferences ? 'pt-14 pb-2' : 'pt-3 pb-2'
               } flex flex-col justify-between gap-2`}
               style={{ color: activePalette.ink }}
             >
@@ -1643,33 +1656,33 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                   coa.opinionHistory.map((h) => [h.year, h.opinion])
                 );
                 const hasAuditHistory = !isNational && coa.opinionHistory.length > 0;
-                const workdaysShort =
+                const workdaysLabel =
                   wrappedRecap.familyWorkdaysLost >= 10
-                    ? `${Math.round(wrappedRecap.familyWorkdaysLost)}d`
-                    : `${wrappedRecap.familyWorkdaysLost.toFixed(1)}d`;
+                    ? `${Math.round(wrappedRecap.familyWorkdaysLost)}`
+                    : `${wrappedRecap.familyWorkdaysLost.toFixed(1)}`;
                 const coaSplitPct = Math.round(
                   (coa.directSpendingFlagsPhp /
                     Math.max(1, coa.directSpendingFlagsPhp + dpwh.stalledBudgetPhp)) *
                     100
                 );
                 const posterTitleClass =
-                  place.name.length > 22
-                    ? 'text-[26px] sm:text-[32px]'
-                    : place.name.length > 16
-                    ? 'text-[32px] sm:text-[38px]'
-                    : place.name.length > 10
-                    ? 'text-[39px] sm:text-[46px]'
-                    : 'text-[48px] sm:text-[56px]';
+                  place.name.length > 20
+                    ? 'text-[28px] sm:text-[34px]'
+                    : place.name.length > 14
+                    ? 'text-[36px] sm:text-[42px]'
+                    : place.name.length > 8
+                    ? 'text-[46px] sm:text-[54px]'
+                    : 'text-[60px] sm:text-[68px]';
 
                 return (
                   <>
-                    {/* TIER 1: COMMANDING WRAPPED MASTHEAD OVER DIAGONAL RIBBONS */}
-                    <div className="relative z-10 story-stagger-1 pt-0.5 space-y-1.5 shrink-0">
+                    {/* TIER 1: SOCIAL-STORY SAFE MASTHEAD OVER DIAGONAL WRAPPED RIBBONS */}
+                    <div className="relative z-10 story-stagger-1 space-y-1.5 shrink-0">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-[9.5px] font-mono-num uppercase tracking-[0.09em] text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
                         <span>
                           {captureReferences
                             ? `${BRAND.name.toUpperCase()} ${BRAND.year}`
-                            : `NO. ${BRAND.year} · ${place.psgcCode ? `PSGC ${place.psgcCode.slice(0, 6)}` : 'PH-00'}`}
+                            : `EDITION ${BRAND.year} · ${place.psgcCode ? `PSGC ${place.psgcCode.slice(0, 6)}` : 'PHILIPPINES'}`}
                         </span>
                         <span className="text-right font-semibold">
                           {isNational ? 'Republic of the Philippines' : formatShortLocation(place)}
@@ -1677,24 +1690,24 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       </div>
 
                       <h3
-                        className={`font-display ${posterTitleClass} leading-[0.9] text-white text-balance tracking-[-0.015em] drop-shadow-[0_6px_24px_rgba(0,0,0,0.82)]`}
+                        className={`font-display ${posterTitleClass} leading-[0.88] text-white text-balance tracking-[-0.015em] drop-shadow-[0_6px_26px_rgba(0,0,0,0.85)]`}
                       >
                         {place.name}
                       </h3>
 
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5">
                         <span
-                          className="px-2 py-0.5 text-[9.5px] font-mono-num font-bold uppercase tracking-[0.06em] shadow-sm"
+                          className="px-2 py-0.5 text-[9.5px] font-mono-num font-bold uppercase tracking-[0.05em] shadow-sm"
                           style={{
                             backgroundColor: activePalette.stampBg,
                             color: activePalette.stampInk,
                           }}
                         >
-                          COA CY {coa.latestYear} · {coa.opinion}
+                          COA {coa.latestYear} · {coa.opinion}
                         </span>
-                        <span className="text-[11.5px] font-semibold leading-tight text-white/95 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
+                        <span className="text-[11.5px] font-semibold leading-tight text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
                           {isNational
-                            ? `${dataset.summary.totalPlaces.toLocaleString()} places · DPWH 2022–25`
+                            ? `${dataset.summary.totalPlaces.toLocaleString()} places · DPWH 2022–2025`
                             : wrappedRecap.personaTitle}
                         </span>
                       </div>
@@ -1704,35 +1717,30 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         style={{ color: activePalette.inkMuted }}
                       >
                         <span>
-                          {place.pop2024 > 0 ? `Pop ${formatNumberCompact(place.pop2024)}` : 'PH Civic Ledger'}
+                          {place.pop2024 > 0 ? `Population ${formatNumberCompact(place.pop2024)}` : 'Philippine Civic Ledger'}
                         </span>
                         <span>
                           {isNational
-                            ? `${dpwh.totalProjects.toLocaleString()} DPWH contracts`
+                            ? `${dpwh.totalProjects.toLocaleString()} public works contracts`
                             : `Rank ${peerRankText} · ${wrappedRecap.peerGroupLabel}`}
                         </span>
                       </div>
                     </div>
 
-                    {/* TIER 2: MONUMENTAL DUAL SCOREBOARD BAND */}
+                    {/* TIER 2: OPEN MONUMENTAL DUAL SCOREBOARD (NO OPAQUE BOX CONTAINER) */}
                     <div
-                      className="relative z-10 story-stagger-2 grid grid-cols-2 divide-x border-y py-3.5 px-3 -mx-1 shrink-0"
-                      style={{
-                        backgroundColor: activePalette.well,
-                        borderColor: activePalette.rule,
-                      }}
+                      className="relative z-10 story-stagger-2 grid grid-cols-2 divide-x border-y py-3 shrink-0"
+                      style={{ borderColor: activePalette.rule }}
                     >
-                      {/* Left Hero: DPWH Finished + 4-Yr Bars */}
+                      {/* Left Hero: Projects Finished + 4-Yr Bars */}
                       <div className="pr-3 min-w-0 flex flex-col justify-between">
-                        <div
-                          className="flex items-center gap-1.5 text-[9px] font-mono-num font-semibold uppercase tracking-[0.09em]"
-                          style={{ color: activePalette.inkMuted }}
-                        >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full shrink-0"
-                            style={{ backgroundColor: activePalette.positive }}
+                        <div className="flex items-center gap-1.5 text-[9.5px] font-mono-num font-bold uppercase tracking-[0.07em] text-white/85">
+                          <CheckCircle2
+                            className="w-4 h-4 shrink-0"
+                            style={{ color: activePalette.positive }}
+                            strokeWidth={2}
                           />
-                          <span>DPWH Finished</span>
+                          <span>Projects Finished</span>
                         </div>
                         <div className="flex items-end justify-between gap-2 mt-1.5">
                           <div className="bento-cqi min-w-0 flex-1">
@@ -1773,7 +1781,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             })}
                           </div>
                         </div>
-                        <div className="mt-2 space-y-1">
+                        <div className="mt-1.5 space-y-1">
                           <div
                             className="h-[3.5px] w-full overflow-hidden"
                             style={{ backgroundColor: activePalette.rule }}
@@ -1790,25 +1798,23 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             className="text-[10px] font-mono-num font-semibold"
                             style={{ color: activePalette.positive }}
                           >
-                            {finishRate}% of 2022–24 done
+                            {finishRate}% of 2022–2024 done
                           </div>
                         </div>
                       </div>
 
-                      {/* Right Hero: Direct COA + 0% DPWH (Focal Accent Color) */}
+                      {/* Right Hero: COA Flags + 0% Works (Focal Accent Color) */}
                       <div
                         className="pl-3 min-w-0 flex flex-col justify-between"
                         style={{ borderColor: activePalette.rule }}
                       >
-                        <div
-                          className="flex items-center gap-1.5 text-[9px] font-mono-num font-semibold uppercase tracking-[0.09em]"
-                          style={{ color: activePalette.inkMuted }}
-                        >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full shrink-0"
-                            style={{ backgroundColor: activePalette.accent }}
+                        <div className="flex items-center gap-1.5 text-[9.5px] font-mono-num font-bold uppercase tracking-[0.07em] text-white/85">
+                          <AlertTriangle
+                            className="w-4 h-4 shrink-0"
+                            style={{ color: activePalette.accent }}
+                            strokeWidth={2}
                           />
-                          <span>Direct COA + 0%</span>
+                          <span>COA Flags + 0%</span>
                         </div>
                         <div
                           className="bento-cqi min-w-0 w-full mt-1.5"
@@ -1823,7 +1829,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             className="animate-num-pop"
                           />
                         </div>
-                        <div className="mt-2 space-y-1">
+                        <div className="mt-1.5 space-y-1">
                           <div
                             className="h-[3.5px] w-full overflow-hidden flex gap-[1px]"
                             style={{ backgroundColor: activePalette.rule }}
@@ -1848,24 +1854,21 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             className="text-[10px] font-mono-num leading-tight"
                             style={{ color: activePalette.inkMuted }}
                           >
-                            {formatPesoCompact(coa.directSpendingFlagsPhp)} COA · {formatPesoCompact(dpwh.stalledBudgetPhp)} 0%
+                            {formatPesoCompact(coa.directSpendingFlagsPhp)} COA · {formatPesoCompact(dpwh.stalledBudgetPhp)} at 0%
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* TIER 3: WRAPPED 2-COLUMN NUMBERED TOP LIST (ZERO ELLIPSES) */}
+                    {/* TIER 3: LAYMAN-TERM 2-COLUMN WRAPPED BREAKDOWN WITH ICONS (ZERO TRUNCATION) */}
                     <div className="relative z-10 story-stagger-2 grid grid-cols-[0.88fr_1.12fr] text-left shrink-0">
                       {/* Left Column */}
                       <div className="pr-2.5 min-w-0">
                         <div
-                          className="text-[9px] font-mono-num font-bold uppercase tracking-[0.10em] pb-1.5 mb-2 border-b"
-                          style={{
-                            borderColor: activePalette.rule,
-                            color: activePalette.inkMuted,
-                          }}
+                          className="text-[9.5px] font-mono-num font-bold uppercase tracking-[0.08em] pb-1.5 mb-2 border-b text-white/80"
+                          style={{ borderColor: activePalette.rule }}
                         >
-                          {isNational ? 'Top rated cities' : 'Built · DPWH'}
+                          {isNational ? 'Top Finishing Cities' : 'What Got Built'}
                         </div>
                         {isNational ? (
                           <ol className="space-y-2 text-[11.5px] leading-snug">
@@ -1898,37 +1901,37 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           </ol>
                         ) : (
                           <dl className="space-y-2 text-[11.5px] leading-snug">
-                            <div className="flex items-baseline justify-between gap-1.5">
-                              <dt className="flex items-baseline gap-1.5 text-white/80">
-                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.positive }}>1</span>
-                                <span>Roads/Bridges</span>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <dt className="flex items-center gap-1.5 text-white/85">
+                                <Route className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.positive }} strokeWidth={2} />
+                                <span>Roads &amp; bridges</span>
                               </dt>
                               <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {roadsAndBridgesBuilt.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex items-baseline justify-between gap-1.5">
-                              <dt className="flex items-baseline gap-1.5 text-white/80">
-                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.positive }}>2</span>
-                                <span>Flood Ctrl</span>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <dt className="flex items-center gap-1.5 text-white/85">
+                                <Waves className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.positive }} strokeWidth={2} />
+                                <span>Flood control</span>
                               </dt>
                               <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {infra.floodBuilt.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex items-baseline justify-between gap-1.5">
-                              <dt className="flex items-baseline gap-1.5 text-white/80">
-                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.positive }}>3</span>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <dt className="flex items-center gap-1.5 text-white/85">
+                                <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.positive }} strokeWidth={2} />
                                 <span>Schools</span>
                               </dt>
                               <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {infra.schoolsBuilt.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex items-baseline justify-between gap-1.5">
-                              <dt className="flex items-baseline gap-1.5 text-white/80">
-                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.positive }}>4</span>
-                                <span>Health/Water</span>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <dt className="flex items-center gap-1.5 text-white/85">
+                                <HeartPulse className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.positive }} strokeWidth={2} />
+                                <span>Health &amp; water</span>
                               </dt>
                               <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {healthAndWaterBuilt.toLocaleString()}
@@ -1944,13 +1947,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         style={{ borderColor: activePalette.rule }}
                       >
                         <div
-                          className="text-[9px] font-mono-num font-bold uppercase tracking-[0.10em] pb-1.5 mb-2 border-b"
-                          style={{
-                            borderColor: activePalette.rule,
-                            color: activePalette.inkMuted,
-                          }}
+                          className="text-[9.5px] font-mono-num font-bold uppercase tracking-[0.08em] pb-1.5 mb-2 border-b text-white/80"
+                          style={{ borderColor: activePalette.rule }}
                         >
-                          {isNational ? 'Highest direct + 0%' : 'Audit & Context'}
+                          {isNational ? 'Highest Flags & 0%' : 'What To Check'}
                         </div>
                         {isNational ? (
                           <ol className="space-y-2 text-[11.5px] leading-snug">
@@ -1983,10 +1983,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           </ol>
                         ) : (
                           <dl className="space-y-2 text-[11.5px] leading-snug">
-                            <div className="flex items-baseline justify-between gap-1.5">
-                              <dt className="flex items-baseline gap-1.5 text-white/80">
-                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.accent }}>1</span>
-                                <span>0% Works</span>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <dt className="flex items-center gap-1.5 text-white/85">
+                                <Clock className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.accent }} strokeWidth={2} />
+                                <span>Projects at 0%</span>
                               </dt>
                               <dd
                                 className="font-mono-num font-bold shrink-0 tabular-nums"
@@ -1995,28 +1995,28 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                                 {dpwh.stalledCount.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex items-baseline justify-between gap-1.5">
-                              <dt className="flex items-baseline gap-1.5 text-white/80">
-                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.accent }}>2</span>
-                                <span>₱48M–100M</span>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <dt className="flex items-center gap-1.5 text-white/85">
+                                <Layers className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.accent }} strokeWidth={2} />
+                                <span>₱48M–100M tier</span>
                               </dt>
                               <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {dpwh.thresholdClusterCount.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex items-baseline justify-between gap-1.5">
-                              <dt className="flex items-baseline gap-1.5 text-white/80">
-                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.accent }}>3</span>
-                                <span>Top 1 Share</span>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <dt className="flex items-center gap-1.5 text-white/85">
+                                <Building2 className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.accent }} strokeWidth={2} />
+                                <span>Top 1 builder</span>
                               </dt>
                               <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {dpwh.top1ContractorSharePct > 0 ? `${dpwh.top1ContractorSharePct}%` : '—'}
                               </dd>
                             </div>
-                            <div className="flex items-baseline justify-between gap-1.5">
-                              <dt className="flex items-baseline gap-1.5 shrink-0 text-white/80">
-                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.accent }}>4</span>
-                                <span>Twin</span>
+                            <div className="flex items-start justify-between gap-1.5">
+                              <dt className="flex items-center gap-1.5 shrink-0 text-white/85">
+                                <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.accent }} strokeWidth={2} />
+                                <span>Place Twin</span>
                               </dt>
                               <dd className="font-semibold text-[11px] text-white text-right leading-[1.15]">
                                 {place.placeTwin ? place.placeTwin.name : peerRankText}
@@ -2027,17 +2027,15 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       </div>
                     </div>
 
-                    {/* TIER 4A: STAMPED 9-YEAR COA AUDIT TRAIL WITH YEAR TICKS (2017–25) */}
+                    {/* TIER 4A: FULL UNTRUNCATED COA AUDIT HISTORY (2017–2025) */}
                     {hasAuditHistory && (
                       <div
-                        className="relative z-10 story-stagger-3 pt-2.5 border-t space-y-1.5 shrink-0"
+                        className="relative z-10 story-stagger-3 pt-2 border-t space-y-1.5 shrink-0"
                         style={{ borderColor: activePalette.rule }}
                       >
-                        <div className="flex items-baseline justify-between gap-2 text-[8.5px] font-mono-num uppercase tracking-[0.08em]">
-                          <span className="font-bold text-white">COA Audit 17–25</span>
-                          <span style={{ color: activePalette.inkMuted }}>
-                            U Clean · Q Qual · A Adv
-                          </span>
+                        <div className="flex items-baseline justify-between gap-2 text-[9px] font-mono-num uppercase tracking-[0.07em]">
+                          <span className="font-bold text-white">COA Audit Opinions</span>
+                          <span style={{ color: activePalette.inkMuted }}>2017 to 2025</span>
                         </div>
                         <div className="grid grid-cols-9 gap-1.5">
                           {AUDIT_YEARS.map((yr) => {
@@ -2061,117 +2059,142 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                                   className="text-[7.5px] font-mono-num leading-none"
                                   style={{ color: activePalette.inkMuted }}
                                 >
-                                  &apos;{String(yr).slice(2)}
+                                  {yr}
                                 </span>
                               </div>
                             );
                           })}
                         </div>
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[8.5px] leading-tight pt-0.5"
+                          style={{ color: activePalette.inkMuted }}
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: activePalette.positive }} />
+                            <strong className="text-white">U</strong> Unmodified (Clean)
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: activePalette.ochre }} />
+                            <strong className="text-white">Q</strong> Qualified
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: activePalette.alert }} />
+                            <strong className="text-white">A</strong> Adverse
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: activePalette.accentSoft }} />
+                            <strong className="text-white">D</strong> Disclaimer
+                          </span>
+                        </div>
                       </div>
                     )}
 
-                    {/* TIER 4B: PERFORATED RECEIPT CUT LINE + 4-UP SCALE EQUIVALENT */}
+                    {/* TIER 4B: OPEN SCALE EQUIVALENT STRIP WITH BIGGER ICONS (NO SOLID BOX) */}
                     <div className="relative z-10 story-stagger-3 shrink-0">
                       <div className="relative flex items-center mb-2">
-                        <span
-                          aria-hidden="true"
-                          className="w-2.5 h-2.5 rounded-full -ml-1.5 mr-1 shrink-0"
-                          style={{ backgroundColor: activePalette.bg }}
-                        />
                         <div
                           className="flex-1 border-t border-dashed"
                           style={{ borderColor: activePalette.rule }}
                         />
-                        <span
-                          aria-hidden="true"
-                          className="w-2.5 h-2.5 rounded-full ml-1 -mr-1.5 shrink-0"
-                          style={{ backgroundColor: activePalette.bg }}
-                        />
                       </div>
 
                       <div
-                        className="flex items-baseline justify-between gap-2 mb-1.5 text-[9px] font-mono-num uppercase tracking-[0.08em]"
+                        className="flex items-baseline justify-between gap-2 mb-2 text-[9px] font-mono-num uppercase tracking-[0.07em]"
                         style={{ color: activePalette.inkMuted }}
                       >
                         <span className="font-bold text-white">
-                          Scale Equivalent
+                          What That Amount Equals
                         </span>
-                        <span>Not cash to spend</span>
+                        <span>Scale only · Not cash</span>
                       </div>
 
                       <div
-                        className="grid grid-cols-4 divide-x text-center py-2.5 border"
-                        style={{
-                          backgroundColor: activePalette.well,
-                          borderColor: activePalette.rule,
-                        }}
+                        className="grid grid-cols-4 divide-x text-center"
+                        style={{ borderColor: activePalette.rule }}
                       >
-                        <div className="px-1">
+                        <div className="px-1 flex flex-col items-center">
+                          <Utensils
+                            className="w-4 h-4 mb-1"
+                            style={{ color: activePalette.accent }}
+                            strokeWidth={2}
+                          />
                           <div
                             className="font-mono-num font-bold text-[14px] tabular-nums leading-tight"
                             style={{ color: activePalette.accent }}
                           >
                             {formatNumberCompact(eq.kidsFedYear)}
                           </div>
-                          <div className="text-[9px] mt-0.5" style={{ color: activePalette.inkMuted }}>
-                            Lunches
+                          <div className="text-[8.5px] mt-0.5 leading-tight" style={{ color: activePalette.inkMuted }}>
+                            School lunches
                           </div>
                         </div>
-                        <div className="px-1" style={{ borderColor: activePalette.rule }}>
+                        <div className="px-1 flex flex-col items-center" style={{ borderColor: activePalette.rule }}>
+                          <HeartPulse
+                            className="w-4 h-4 mb-1 text-white/90"
+                            strokeWidth={2}
+                          />
                           <div className="font-mono-num font-bold text-[14px] text-white tabular-nums leading-tight">
                             {formatNumberCompact(eq.dialysisSessions)}
                           </div>
-                          <div className="text-[9px] mt-0.5" style={{ color: activePalette.inkMuted }}>
-                            Dialysis
+                          <div className="text-[8.5px] mt-0.5 leading-tight" style={{ color: activePalette.inkMuted }}>
+                            Free dialysis
                           </div>
                         </div>
-                        <div className="px-1" style={{ borderColor: activePalette.rule }}>
+                        <div className="px-1 flex flex-col items-center" style={{ borderColor: activePalette.rule }}>
+                          <School
+                            className="w-4 h-4 mb-1"
+                            style={{ color: activePalette.positive }}
+                            strokeWidth={2}
+                          />
                           <div
                             className="font-mono-num font-bold text-[14px] tabular-nums leading-tight"
                             style={{ color: activePalette.positive }}
                           >
                             {formatNumberCompact(eq.classrooms)}
                           </div>
-                          <div className="text-[9px] mt-0.5" style={{ color: activePalette.inkMuted }}>
-                            Rooms
+                          <div className="text-[8.5px] mt-0.5 leading-tight" style={{ color: activePalette.inkMuted }}>
+                            Classrooms
                           </div>
                         </div>
-                        <div className="px-1" style={{ borderColor: activePalette.rule }}>
+                        <div className="px-1 flex flex-col items-center" style={{ borderColor: activePalette.rule }}>
+                          <Wallet
+                            className="w-4 h-4 mb-1"
+                            style={{ color: activePalette.ochre }}
+                            strokeWidth={2}
+                          />
                           <div
                             className="font-mono-num font-bold text-[14px] tabular-nums leading-tight"
                             style={{ color: activePalette.ochre }}
                           >
-                            {workdaysShort}
+                            {workdaysLabel}
                           </div>
-                          <div className="text-[9px] mt-0.5" style={{ color: activePalette.inkMuted }}>
-                            Wage/fam
+                          <div className="text-[8.5px] mt-0.5 leading-tight" style={{ color: activePalette.inkMuted }}>
+                            Min-wage days
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* TIER 5: HIGH-VISIBILITY SOCIAL STORY BRAND BAR + COLORWAY SWATCHES & SAVE ACTIONS */}
+                    {/* TIER 5: SPOTIFY-WRAPPED OPEN BRAND FOOTER + COLORWAY SWATCHES & SAVE ACTIONS */}
                     <div
                       className="relative z-40 story-stagger-4 space-y-2 pt-2 border-t shrink-0"
                       style={{ borderColor: activePalette.rule }}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <WeighingScaleLogo className="w-4 h-4 shrink-0" color={activePalette.accent} />
-                          <span className="font-heading font-bold text-[12px] text-white tracking-tight">
-                            {BRAND.name}
-                          </span>
-                          <span className="text-[10px] font-mono-num" style={{ color: activePalette.inkMuted }}>
-                            {BRAND.year}
-                          </span>
+                        <div className="flex items-center gap-2">
+                          <WeighingScaleLogo className="w-7 h-7 shrink-0" color={activePalette.accent} />
+                          <div className="flex flex-col leading-none">
+                            <span className="font-heading font-bold text-[14px] text-white tracking-tight">
+                              {BRAND.name}
+                            </span>
+                            <span className="text-[9px] font-mono-num mt-0.5" style={{ color: activePalette.inkMuted }}>
+                              {BRAND.year} Public Records
+                            </span>
+                          </div>
                         </div>
                         <span
-                          className="px-2 py-0.5 border font-mono-num font-bold text-[11px] tracking-[0.03em]"
-                          style={{
-                            color: activePalette.accent,
-                            borderColor: activePalette.accent,
-                            backgroundColor: activePalette.well,
-                          }}
+                          className="font-mono-num font-bold text-[12.5px] tracking-[0.06em] uppercase"
+                          style={{ color: activePalette.accent }}
                         >
                           {BRAND.domain}
                         </span>
@@ -2231,7 +2254,6 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                               disabled={exporting}
                               className="py-2 px-3 rounded-full border font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
                               style={{
-                                backgroundColor: activePalette.well,
                                 borderColor: activePalette.rule,
                                 color: activePalette.ink,
                               }}
@@ -2252,60 +2274,48 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
 
         {captureReferences ? (
           <div
-            className="relative z-30 shrink-0 border-t px-3.5 py-2 text-[8px] leading-[1.38] text-left space-y-0.5"
+            className="relative z-30 shrink-0 border-t px-4 py-1.5 text-[6.5px] leading-[1.32] text-left grid grid-cols-[1.15fr_0.85fr] gap-3"
             style={{
-              backgroundColor: activePalette.well,
               borderColor: activePalette.rule,
               color: activePalette.inkMuted,
             }}
           >
-            <div
-              className="flex items-baseline justify-between gap-2 border-b pb-0.5"
-              style={{ borderColor: activePalette.rule }}
-            >
-              <span
-                className="font-semibold"
-                style={{ color: activePalette.ink }}
-              >
-                Public Records · COA CY {coa.latestYear} ({coa.opinion}) &amp; DPWH FY 2022–2025
-              </span>
-              <span className="font-mono-num text-[7.5px] shrink-0">
-                {dataset.generatedAt.slice(0, 10)}
-              </span>
-            </div>
-            <div>
-              <strong style={{ color: activePalette.ink }}>
-                Data sources:{' '}
-              </strong>
-              BetterGovPH on Hugging Face (coa-audits, dpwh-transparency-data, critical-facilities) · PSA OpenSTAT (2024 Census, 2023 FIES) · DOLE-NWPC.
-            </div>
-            {((place.coa.topFindings && place.coa.topFindings.length > 0) ||
-              (place.dpwh.topFlagged && place.dpwh.topFlagged.length > 0)) && (
-              <div className="font-mono-num text-[7.5px]">
-                <strong
-                  className="font-sans"
-                  style={{ color: activePalette.ink }}
-                >
-                  Refs:{' '}
-                </strong>
-                {(place.coa.topFindings ?? [])
-                  .slice(0, 2)
-                  .map((f) => `${f.sourceFile}${f.sourcePage ? ` p.${f.sourcePage}` : ''}`)
-                  .join(', ')}
-                {place.coa.topFindings?.length && place.dpwh.topFlagged?.length ? ' · ' : ''}
-                {place.dpwh.topFlagged?.length
-                  ? `DPWH ${place.dpwh.topFlagged
-                      .slice(0, 3)
-                      .map((item) => item.contractId)
-                      .join(', ')}`
-                  : ''}
+            {/* Left column: Primary sources & document references (left-aligned) */}
+            <div className="space-y-0.5 text-left">
+              <div className="font-semibold" style={{ color: activePalette.ink }}>
+                Public Records · COA CY {coa.latestYear} ({coa.opinion}) &amp; DPWH FY 2022–2025 · {dataset.generatedAt.slice(0, 10)}
               </div>
-            )}
-            <div>
-              <strong style={{ color: activePalette.ink }}>
-                How to read:{' '}
-              </strong>
-              LGU audits &amp; national DPWH works are separate offices; DPWH amounts are contract budgets (not cash paid); {formatPesoCompact(coa.bookkeepingNotesPhp)} in property/ledger notes excluded from scale. Not a finding of wrongdoing. Verify at {BRAND.domain}/method.
+              <div>
+                <strong style={{ color: activePalette.ink }}>Sources: </strong>
+                BetterGovPH on Hugging Face (coa-audits, dpwh-transparency-data, critical-facilities) · PSA OpenSTAT (2024 Census, 2023 FIES) · DOLE-NWPC.
+              </div>
+              {((place.coa.topFindings && place.coa.topFindings.length > 0) ||
+                (place.dpwh.topFlagged && place.dpwh.topFlagged.length > 0)) && (
+                <div className="font-mono-num">
+                  <strong className="font-sans" style={{ color: activePalette.ink }}>
+                    Refs:{' '}
+                  </strong>
+                  {(place.coa.topFindings ?? [])
+                    .slice(0, 2)
+                    .map((f) => `${f.sourceFile}${f.sourcePage ? ` p.${f.sourcePage}` : ''}`)
+                    .join(', ')}
+                  {place.coa.topFindings?.length && place.dpwh.topFlagged?.length ? ' · ' : ''}
+                  {place.dpwh.topFlagged?.length
+                    ? `DPWH ${place.dpwh.topFlagged
+                        .slice(0, 3)
+                        .map((item) => item.contractId)
+                        .join(', ')}`
+                    : ''}
+                </div>
+              )}
+            </div>
+
+            {/* Right column: Methodology & non-accusation reading note (opposite side, left-aligned) */}
+            <div className="space-y-0.5 text-left">
+              <div>
+                <strong style={{ color: activePalette.ink }}>How to read: </strong>
+                LGU COA audits &amp; national DPWH works are separate offices; DPWH amounts are contract budgets (not cash paid); {formatPesoCompact(coa.bookkeepingNotesPhp)} in property/ledger notes excluded. Not a finding of wrongdoing. Verify at {BRAND.domain}/method.
+              </div>
             </div>
           </div>
         ) : (

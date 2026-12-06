@@ -67,10 +67,13 @@ Verified corrections are applied in the next scheduled snapshot and logged in [D
 
 | Region | Recording | Performer / Source | License | Source File |
 | :--- | :--- | :--- | :--- | :--- |
-| **Metro Manila, Central Luzon & National** | *Awit ng San Mateo (Brass Band)* | Municipal Government of San Mateo, Rizal | `CC BY 4.0` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Awit_ng_San_Mateo_(Instrumental).wav) |
-| **Southern Luzon & Bicol** | *Parini Na! (Acoustic)* | Clark Aranilla, Andrew Sogocio & Kim De Los Santos | `CC BY-SA 4.0` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Parini_Na!_by_Clark_Aranilla.ogg) |
-| **Cordillera & Northern Luzon** | *Vigan City Hymn* | Daddydonatello111483 | `CC BY 4.0` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Vigan_Hymn.ogg) |
-| **Visayas** | *Sugbo (Cebu Capitol Choir)* | Angel Cabilao · Cebu Capitol Choir | `Public Domain` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:%22Sugbo%22,_Hymn_of_Cebu_Province.ogg) |
+| **Philippine Heritage (National & regions without a dedicated local file)** | *Malayan (1920 Banda Victor)* | Composed by Francisco Santiago · Banda Victor | `Public Domain` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:1920_recording_of_Malayan_(Foxtrot)_by_Banda_Victor.ogg) |
+| **Metro Manila (NCR)** | *Awit ng Maynila* | Composed by Felipe Padilla de León · City of Manila | `Public Domain` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Awit_ng_Maynila_-_Hymn_of_the_City_of_Manila.mp3) |
+| **Central Luzon (Region III)** | *Himno ning Kapampangan* | Keem Pamintuan | `CC BY-SA 4.0` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Himno-ning-Kapampangan.ogg) |
+| **CALABARZON (Region IV-A)** | *Parini Na! (Quezon Acoustic)* | Clark Aranilla, Andrew Sogocio & Kim De Los Santos | `CC BY-SA 4.0` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Parini_Na!_by_Clark_Aranilla.ogg) |
+| **Ilocos Region (Region I)** | *Vigan City Hymn* | Daddydonatello111483 | `CC BY 4.0` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Vigan_Hymn.ogg) |
+| **Central Visayas / Cebu (Region VII)** | *Sugbo (Cebu Capitol Choir)* | Angel Cabilao · Cebu Capitol Choir | `Public Domain` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:%22Sugbo%22,_Hymn_of_Cebu_Province.ogg) |
+| **Davao Region (Region XI)** | *Pinanggang Yuta* | Dioscoro B. Vicentino · Davao Regional Anthem | `Public Domain` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Pinanggang_Yuta,_Regional_Anthem_of_Davao.ogg) |
 | **Mindanao & BARMM** | *Sinulog a Kamamatuan (Kulintang)* | Philip Dominguez Mercurio (`PhilipDM`) | `CC BY-SA 2.5` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Sinulog_a_Kamamatuan_Ver._1.ogg) |
 
 ---

@@ -1,8 +1,11 @@
 export type FolkRegionKey =
-  | 'luzon'
-  | 'south-luzon'
-  | 'north-luzon'
-  | 'visayas'
+  | 'ph-heritage'
+  | 'ncr'
+  | 'central-luzon'
+  | 'calabarzon'
+  | 'ilocos'
+  | 'central-visayas'
+  | 'davao'
   | 'mindanao';
 
 export interface FolkTrackMeta {
@@ -15,37 +18,61 @@ export interface FolkTrackMeta {
 }
 
 export const FOLK_TRACK_INFO: Record<FolkRegionKey, FolkTrackMeta> = {
-  luzon: {
-    title: 'Awit ng San Mateo (Brass Band)',
-    regionLabel: 'Metro Manila & Central Luzon',
-    artist: 'Municipal Government of San Mateo, Rizal',
-    license: 'CC BY 4.0',
-    src: '/audio/luzon.mp3',
-    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Awit_ng_San_Mateo_(Instrumental).wav',
+  'ph-heritage': {
+    title: 'Malayan (1920 Banda Victor)',
+    regionLabel: 'Philippine Heritage · Francisco Santiago',
+    artist: 'Composed by Francisco Santiago · Performed by Banda Victor (1920)',
+    license: 'Public Domain',
+    src: '/audio/ph-heritage.mp3',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:1920_recording_of_Malayan_(Foxtrot)_by_Banda_Victor.ogg',
   },
-  'south-luzon': {
-    title: 'Parini Na! (Acoustic)',
-    regionLabel: 'Southern Luzon & Bicol',
+  ncr: {
+    title: 'Awit ng Maynila',
+    regionLabel: 'Metro Manila · NCR',
+    artist: 'Composed by Felipe Padilla de León · City of Manila',
+    license: 'Public Domain (PD-PhilippinesGov)',
+    src: '/audio/ncr.mp3',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Awit_ng_Maynila_-_Hymn_of_the_City_of_Manila.mp3',
+  },
+  'central-luzon': {
+    title: 'Himno ning Kapampangan',
+    regionLabel: 'Central Luzon · Region III',
+    artist: 'Keem Pamintuan · Wikimedia Commons',
+    license: 'CC BY-SA 4.0',
+    src: '/audio/central-luzon.mp3',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Himno-ning-Kapampangan.ogg',
+  },
+  calabarzon: {
+    title: 'Parini Na! (Quezon Acoustic)',
+    regionLabel: 'CALABARZON · Region IV-A',
     artist: 'Clark Aranilla, Andrew Sogocio & Kim De Los Santos',
     license: 'CC BY-SA 4.0',
-    src: '/audio/south-luzon.mp3',
+    src: '/audio/calabarzon.mp3',
     sourceUrl: 'https://commons.wikimedia.org/wiki/File:Parini_Na!_by_Clark_Aranilla.ogg',
   },
-  'north-luzon': {
+  ilocos: {
     title: 'Vigan City Hymn',
-    regionLabel: 'Cordillera & Northern Luzon',
+    regionLabel: 'Ilocos Region · Region I',
     artist: 'Wikimedia Commons contributor (Daddydonatello111483)',
     license: 'CC BY 4.0',
-    src: '/audio/north-luzon.mp3',
+    src: '/audio/ilocos.mp3',
     sourceUrl: 'https://commons.wikimedia.org/wiki/File:Vigan_Hymn.ogg',
   },
-  visayas: {
+  'central-visayas': {
     title: 'Sugbo (Cebu Capitol Choir)',
-    regionLabel: 'Visayas',
+    regionLabel: 'Central Visayas · Cebu',
     artist: 'Angel Cabilao · Cebu Capitol Choir',
     license: 'Public Domain (PD-PhilippinesGov)',
-    src: '/audio/visayas.mp3',
+    src: '/audio/central-visayas.mp3',
     sourceUrl: 'https://commons.wikimedia.org/wiki/File:%22Sugbo%22,_Hymn_of_Cebu_Province.ogg',
+  },
+  davao: {
+    title: 'Pinanggang Yuta',
+    regionLabel: 'Davao Region · Region XI',
+    artist: 'Dioscoro B. Vicentino · Davao Regional Anthem',
+    license: 'Public Domain (PD-PhilippinesGov)',
+    src: '/audio/davao.mp3',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Pinanggang_Yuta,_Regional_Anthem_of_Davao.ogg',
   },
   mindanao: {
     title: 'Sinulog a Kamamatuan (Kulintang)',
@@ -57,42 +84,47 @@ export const FOLK_TRACK_INFO: Record<FolkRegionKey, FolkTrackMeta> = {
   },
 };
 
+/**
+ * Matches places ONLY to an authentic recording from their own region;
+ * regions without a dedicated open-licensed local recording (such as Bicol,
+ * Cordillera, MIMAROPA, Cagayan Valley, and Western/Eastern Visayas) receive
+ * the nationwide Philippine heritage classic rather than another province's hymn.
+ */
 export function resolveFolkRegion(place: {
   id: string;
   shardKey?: string;
   breadcrumb: string[];
 }): FolkRegionKey {
   const joined = `${place.id} ${place.shardKey ?? ''} ${place.breadcrumb.join(' ')}`.toLowerCase();
-  if (joined.includes('mindanao') || /reg-(r09|r10|r11|r12|r13|barmm)\b/.test(joined)) {
+  if (joined.includes('reg-r11') || joined.includes('davao region')) {
+    return 'davao';
+  }
+  if (joined.includes('mindanao') || /reg-(r09|r10|r12|r13|barmm)\b/.test(joined)) {
     return 'mindanao';
   }
-  if (joined.includes('visayas') || /reg-(r06|r07|r08|nir)\b/.test(joined)) {
-    return 'visayas';
+  if (joined.includes('reg-r07') || joined.includes('central visayas') || joined.includes('cebu')) {
+    return 'central-visayas';
   }
-  if (
-    joined.includes('cordillera') ||
-    joined.includes('ilocos') ||
-    joined.includes('cagayan') ||
-    /reg-(car|r01|r02)\b/.test(joined)
-  ) {
-    return 'north-luzon';
+  if (joined.includes('reg-ncr') || joined.includes('national capital region')) {
+    return 'ncr';
   }
-  if (
-    joined.includes('bicol') ||
-    joined.includes('calabarzon') ||
-    joined.includes('mimaropa') ||
-    /reg-(r04a|r04b|r05)\b/.test(joined)
-  ) {
-    return 'south-luzon';
+  if (joined.includes('reg-r03') || joined.includes('central luzon')) {
+    return 'central-luzon';
   }
-  return 'luzon';
+  if (joined.includes('reg-r04a') || joined.includes('calabarzon')) {
+    return 'calabarzon';
+  }
+  if (joined.includes('reg-r01') || joined.includes('ilocos region')) {
+    return 'ilocos';
+  }
+  return 'ph-heritage';
 }
 
 const TARGET_VOLUME = 0.42;
 
 export class RegionalFolkPlayer {
   private audio: HTMLAudioElement | null = null;
-  private region: FolkRegionKey = 'luzon';
+  private region: FolkRegionKey = 'ph-heritage';
   private playing = false;
   private fadeRaf: number | null = null;
 
