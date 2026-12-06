@@ -69,7 +69,7 @@ float sdArc(vec2 p, vec2 c, float r, float aMin, float aMax) {
   return min(length(q - p1), length(q - p2));
 }
 
-// Signed distance field for CoWrapped's Old Weighing Scale ("Timbangan") logo
+// Signed distance field for IskorWrapped?'s Old Weighing Scale ("Timbangan") logo
 float sdScale(vec2 p) {
   vec2 pm = vec2(abs(p.x), p.y);
   // Top hanging ring

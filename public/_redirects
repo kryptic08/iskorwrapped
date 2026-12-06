@@ -1,1 +1,5 @@
-/* /index.html 200
+# Cloudflare Pages automatically serves /index.html with HTTP 200 for unmatched SPA routes
+# when no 404.html exists. Keep only canonical 301 redirects for alias routes:
+/comparison /compare 301
+/methodology /method 301
+/transparency /privacy 301
