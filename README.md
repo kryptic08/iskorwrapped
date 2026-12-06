@@ -96,6 +96,13 @@ npm run build
 npm run preview
 ```
 
+### Build & Deploy (Cloudflare Pages)
+- **Framework preset:** `Vite`
+- **Build command:** `npm run build`
+- **Build output directory:** `dist`
+- **Node version:** `22` (pinned via `.node-version`)
+- Static assets, security/cache headers (`public/_headers`), canonical alias redirects (`public/_redirects`), and native SPA fallback routing deploy out of the box with zero edge functions.
+
 ### Rebuild & Validate Data Shards (Optional)
 ```bash
 python scripts/fetch_transparency_data.py
@@ -110,13 +117,17 @@ python scripts/generate_og_image.py
 
 ```text
 ├── public/
+│   ├── audio/                 # 8 self-hosted regional MP3 loops (PD / CC BY / CC BY-SA)
 │   ├── data/
 │   │   ├── index.json         # Search index, national record, provenance & timeframes
 │   │   ├── qa_report.json     # Automated data QA gate output
 │   │   └── shards/*.json      # 19 regional/top-level place shards
 │   ├── og-image.png           # 1200×630 editorial OpenGraph snapshot
 │   ├── favicon.svg            # Weighing scale brand mark
-│   └── _redirects             # SPA fallback routes (Cloudflare/Netlify)
+│   ├── robots.txt
+│   ├── sitemap.xml
+│   ├── _headers               # Cloudflare Pages security & cache-control headers
+│   └── _redirects             # Cloudflare Pages canonical alias redirects
 ├── scripts/
 │   ├── fetch_transparency_data.py
 │   ├── build_cowrapped_data.py
@@ -126,8 +137,9 @@ python scripts/generate_og_image.py
 │   ├── components/            # PlaceExplorer, PlaceStoryViewer, MethodPage, PrivacyTransparencyPage, Heatwave
 │   ├── data/placeLoader.ts    # On-demand shard fetcher
 │   └── utils/exportPlacePng.ts
+├── .node-version              # Pinned Node.js 22 LTS for Cloudflare Pages builds
 ├── DATA_CHANGELOG.md
-└── vercel.json                # SPA fallback routes (Vercel)
+└── LICENSE
 ```
 
 ---
