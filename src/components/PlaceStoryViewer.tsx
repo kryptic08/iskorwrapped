@@ -224,6 +224,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const storyFrameRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     const scrollY = window.scrollY;
     const htmlEl = document.documentElement;
     const bodyEl = document.body;
@@ -468,11 +471,14 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const captureCurrentSlide = async () => {
     const frame = storyFrameRef.current;
     if (!frame) throw new Error('Story frame is not available');
+    const scrollEl = frame.querySelector<HTMLElement>('[data-poster-scroll="true"]');
+    if (scrollEl) scrollEl.scrollTop = 0;
     setCaptureReferences(true);
     try {
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
       );
+      if (scrollEl) scrollEl.scrollTop = 0;
       return await generatePlacePngBlob(frame, {
         pixelRatio: 2,
         backgroundColor: activePalette.bg,
@@ -484,7 +490,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
 
   const isInAppWebView =
     typeof navigator !== 'undefined' &&
-    /FBAN|FBAV|Instagram|Musical_ly|ByteLocale|Line\/|TikTok/i.test(
+    /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger|Instagram|Musical_ly|ByteLocale|Line\/|TikTok/i.test(
       navigator.userAgent
     );
 
@@ -620,7 +626,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
         onClick={handleTapZone}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="relative w-full h-[100dvh] md:w-auto md:h-[calc(100dvh-20px)] md:max-h-[1040px] md:aspect-[9/16] max-w-[100vw] md:rounded-[22px] overflow-hidden overscroll-none touch-none shadow-[0_28px_90px_rgba(0,0,0,0.92)] md:border md:border-white/14 flex flex-col select-none shrink-0"
+        className="relative w-full h-full md:w-auto md:h-[calc(100dvh-20px)] md:max-h-[1040px] md:aspect-[9/16] max-w-[100vw] md:rounded-[22px] overflow-hidden overscroll-none touch-none shadow-[0_28px_90px_rgba(0,0,0,0.92)] md:border md:border-white/14 flex flex-col select-none shrink-0"
         style={{
           backgroundColor: activePalette.bg,
           color: activePalette.ink,
@@ -1635,8 +1641,11 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {slide === 5 && (
             <div
               key={`s5-${place.id}`}
+              data-poster-scroll="true"
               className={`relative flex-1 min-h-0 px-4 sm:px-5 ${
-                captureReferences ? 'pt-14 pb-2' : 'pt-3 pb-2'
+                captureReferences
+                  ? 'pt-12 sm:pt-14 pb-2 overflow-hidden'
+                  : 'pt-2.5 pb-2 overflow-y-auto overscroll-y-contain touch-pan-y no-scrollbar'
               } flex flex-col justify-between gap-2`}
               style={{ color: activePalette.ink }}
             >
@@ -2175,9 +2184,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       </div>
                     </div>
 
-                    {/* TIER 5: SPOTIFY-WRAPPED OPEN BRAND FOOTER + COLORWAY SWATCHES & SAVE ACTIONS */}
+                    {/* TIER 5: SPOTIFY-WRAPPED OPEN BRAND FOOTER */}
                     <div
-                      className="relative z-40 story-stagger-4 space-y-2 pt-2 border-t shrink-0"
+                      className="relative z-40 story-stagger-4 pt-2 border-t shrink-0"
                       style={{ borderColor: activePalette.rule }}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -2199,71 +2208,6 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           {BRAND.domain}
                         </span>
                       </div>
-
-                      {!captureReferences && (
-                        <div data-interactive="true" className="lg:hidden space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              {HEATWAVE_PALETTES.map((pal) => {
-                                const sel = activePalette.id === pal.id;
-                                return (
-                                  <button
-                                    key={pal.id}
-                                    type="button"
-                                    title={pal.name}
-                                    aria-label={`Choose ${pal.name} palette`}
-                                    onClick={() => setActivePalette(pal)}
-                                    className={`w-5 h-5 rounded-full transition-transform cursor-pointer border ${
-                                      sel
-                                        ? 'scale-115 ring-2 ring-white/80 ring-offset-1 ring-offset-[#07090f]'
-                                        : 'opacity-80 hover:opacity-100'
-                                    }`}
-                                    style={{
-                                      background: `linear-gradient(135deg, ${pal.colors[1]}, ${pal.colors[2]}, ${pal.colors[3]})`,
-                                      borderColor: activePalette.rule,
-                                    }}
-                                  />
-                                );
-                              })}
-                            </div>
-                            <span
-                              className="text-[9.5px] font-mono-num"
-                              style={{ color: activePalette.inkMuted }}
-                            >
-                              {activePalette.name}
-                            </span>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={handleDownloadPng}
-                              disabled={exporting}
-                              className="py-2 px-3 rounded-full font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                              style={{
-                                backgroundColor: activePalette.stampBg,
-                                color: activePalette.stampInk,
-                              }}
-                            >
-                              <Download className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                              <span>{exporting ? 'Saving PNG' : 'Download PNG'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleShare}
-                              disabled={exporting}
-                              className="py-2 px-3 rounded-full border font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                              style={{
-                                borderColor: activePalette.rule,
-                                color: activePalette.ink,
-                              }}
-                            >
-                              <Share2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                              <span>Share</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
                     </div>
                   </>
                 );
@@ -2318,15 +2262,84 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               </div>
             </div>
           </div>
+        ) : slide === TOTAL_SLIDES - 1 ? (
+          /* PINNED MOBILE COLORWAY & EXPORT DOCK (always reachable in short social in-app browsers) */
+          <div
+            data-interactive="true"
+            className="relative z-40 lg:hidden shrink-0 px-4 sm:px-5 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2 border-t"
+            style={{
+              borderColor: activePalette.rule,
+              backgroundColor: activePalette.bg,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {HEATWAVE_PALETTES.map((pal) => {
+                  const sel = activePalette.id === pal.id;
+                  return (
+                    <button
+                      key={pal.id}
+                      type="button"
+                      title={pal.name}
+                      aria-label={`Choose ${pal.name} palette`}
+                      onClick={() => setActivePalette(pal)}
+                      className={`w-5 h-5 rounded-full transition-transform cursor-pointer border ${
+                        sel
+                          ? 'scale-115 ring-2 ring-white/80 ring-offset-1 ring-offset-[#07090f]'
+                          : 'opacity-80 hover:opacity-100'
+                      }`}
+                      style={{
+                        background: `linear-gradient(135deg, ${pal.colors[1]}, ${pal.colors[2]}, ${pal.colors[3]})`,
+                        borderColor: activePalette.rule,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+              <span
+                className="text-[9.5px] font-mono-num"
+                style={{ color: activePalette.inkMuted }}
+              >
+                {activePalette.name}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadPng}
+                disabled={exporting}
+                className="py-2 px-3 rounded-full font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                style={{
+                  backgroundColor: activePalette.stampBg,
+                  color: activePalette.stampInk,
+                }}
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>{exporting ? 'Saving PNG' : 'Download PNG'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleShare}
+                disabled={exporting}
+                className="py-2 px-3 rounded-full border font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                style={{
+                  borderColor: activePalette.rule,
+                  color: activePalette.ink,
+                }}
+              >
+                <Share2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>Share</span>
+              </button>
+            </div>
+          </div>
         ) : (
           /* QUIET PLAIN-ENGLISH SOURCE & FAIRNESS NOTE (Slides 0–4) */
-          slide < TOTAL_SLIDES - 1 && (
-            <div className="relative z-20 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-0.5 text-center shrink-0">
-              <p className="text-[9px] sm:text-[10px] font-mono-num leading-[1.3] text-white/65 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-                {QUIET_FAIRNESS_NOTE}
-              </p>
-            </div>
-          )
+          <div className="relative z-20 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-0.5 text-center shrink-0">
+            <p className="text-[9px] sm:text-[10px] font-mono-num leading-[1.3] text-white/65 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              {QUIET_FAIRNESS_NOTE}
+            </p>
+          </div>
         )}
 
         {/* In-App Browser Long-Press PNG Save Modal */}

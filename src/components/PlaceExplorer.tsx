@@ -300,6 +300,7 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
   const [punFlipped, setPunFlipped] = useState(false);
   const rotatingRef = useRef<RotatingTextRef>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const compareInputRef = useRef<HTMLInputElement>(null);
   const resultRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const summaryRef = useRef<HTMLElement>(null);
 
@@ -444,7 +445,16 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
     [query, searchResults, searchItems]
   );
 
+  const dismissKeyboard = () => {
+    inputRef.current?.blur();
+    compareInputRef.current?.blur();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
   const selectSearchResult = (place: PlaceSearchItem) => {
+    dismissKeyboard();
     setQuery('');
     setFocused(false);
     setBrowseOpen(false);
@@ -1079,6 +1089,7 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
               <div className="flex items-center h-11 rounded-xl bg-[#131824] border border-[#f2f0ea]/[0.12] focus-within:border-[#fcd116] transition-colors">
                 <Search className="w-4 h-4 text-[#8e97ab] ml-3.5 shrink-0" strokeWidth={1.5} />
                 <input
+                  ref={compareInputRef}
                   type="text"
                   value={compareSearch}
                   onFocus={() => setCompareFocused(true)}
@@ -1110,6 +1121,7 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => {
+                              dismissKeyboard();
                               void inspectPlace(m.id, true);
                               setCompareSearch('');
                               setCompareFocused(false);
