@@ -1,0 +1,18 @@
+# <type>(<optional-scope>): <short imperative summary>
+#
+# Allowed types:
+#   feat     - New feature or user-facing capability
+#   fix      - Bug fix
+#   refactor - Code restructuring without behavior change
+#   style    - UI, typography, or visual styling changes
+#   docs     - Documentation or license updates
+#   data     - Dataset pipeline, shards, or QA validation updates
+#   perf     - Performance or bundle optimization
+#   test     - Verification or test additions
+#   chore    - Tooling, config, hooks, or maintenance
+#   ci       - Build, deploy, or CI/CD configuration
+#
+# Optional scopes: story | explorer | method | privacy | data | audio | deploy
+#
+# Example:
+#   feat(deploy): add Cloudflare Pages cache headers and canonical redirects
