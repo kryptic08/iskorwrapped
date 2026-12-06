@@ -14,19 +14,10 @@ export interface HeatwavePalette {
   accentSoft: string;
   muted: string;
   bg: string;
-}
-
-export interface PosterColorway {
-  id: string;
-  name: string;
-  mode: 'light' | 'dark';
-  swatch: string;
-  ground: string;
   well: string;
   ink: string;
   inkMuted: string;
   rule: string;
-  accent: string;
   positive: string;
   alert: string;
   ochre: string;

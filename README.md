@@ -58,7 +58,20 @@ Verified corrections are applied in the next scheduled snapshot and logged in [D
 
 - **Zero visitor tracking:** No advertising cookies, no analytics pixels, no third-party font CDNs, and no user accounts. All fonts (`@fontsource/anton`, `@fontsource/syne`, `@fontsource/inter`, `@fontsource/jetbrains-mono`, `@fontsource/barlow-condensed`) are self-hosted.
 - **Sharded static delivery:** The browser loads a lightweight `public/data/index.json` (~137 KB gzipped) and fetches regional shards (`public/data/shards/*.json`) on demand.
-- **100% client-side PNG posters:** Story exports render locally in browser memory via WebGL2 + `html-to-image` across 3 shareable card styles (**Bento**, **Headline**, **Poster**) with full source citations and non-accusation fine print baked into every saved image.
+- **100% client-side PNG posters:** Story exports render locally in browser memory via WebGL2 + `html-to-image` across 6 dark-thermal colorways (**Philippine Flag**, **Sovereign Sun**, **Bayan Crimson**, **Archipelago Blue**, **Kundiman Nocturne**, **Ifugao Terracotta**) with full source citations and non-accusation fine print baked into every saved image.
+- **Lazy-loaded regional audio:** Optional sound toggle plays self-hosted 32-second MP3 loops (`public/audio/`) only when tapped by the user—zero external audio requests or tracking.
+
+---
+
+## Regional Audio Credits
+
+| Region | Recording | Performer / Source | License | Source File |
+| :--- | :--- | :--- | :--- | :--- |
+| **Metro Manila, Central Luzon & National** | *Awit ng San Mateo (Brass Band)* | Municipal Government of San Mateo, Rizal | `CC BY 4.0` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Awit_ng_San_Mateo_(Instrumental).wav) |
+| **Southern Luzon & Bicol** | *Parini Na! (Acoustic)* | Clark Aranilla, Andrew Sogocio & Kim De Los Santos | `CC BY-SA 4.0` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Parini_Na!_by_Clark_Aranilla.ogg) |
+| **Cordillera & Northern Luzon** | *Vigan City Hymn* | Daddydonatello111483 | `CC BY 4.0` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Vigan_Hymn.ogg) |
+| **Visayas** | *Sugbo (Cebu Capitol Choir)* | Angel Cabilao · Cebu Capitol Choir | `Public Domain` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:%22Sugbo%22,_Hymn_of_Cebu_Province.ogg) |
+| **Mindanao & BARMM** | *Sinulog a Kamamatuan (Kulintang)* | Philip Dominguez Mercurio (`PhilipDM`) | `CC BY-SA 2.5` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Sinulog_a_Kamamatuan_Ver._1.ogg) |
 
 ---
 

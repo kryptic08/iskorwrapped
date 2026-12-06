@@ -6,6 +6,7 @@ import {
   CalendarClock,
   Database,
   FileText,
+  Music2,
   Scale,
   ShieldCheck,
   Trophy,
@@ -17,6 +18,7 @@ import {
   formatNumberCompact,
   formatPesoCompact,
 } from '../config';
+import { FOLK_TRACK_INFO } from '../utils/regionalFolkAudio';
 import { SiteNav, type AppRoute } from './SiteNav';
 
 interface MethodPageProps {
@@ -713,6 +715,55 @@ export const MethodPage: React.FC<MethodPageProps> = ({
               </a>
               .
             </p>
+          </div>
+        </section>
+
+        {/* 7. Optional Regional Audio Credits */}
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Music2 className="w-4 h-4 text-[#7aa8ff]" strokeWidth={1.5} />
+            <h2 className="font-heading font-semibold text-xl text-[#f2f0ea]">
+              7. Regional audio credits &amp; open licenses
+            </h2>
+          </div>
+
+          <div className="rounded-xl bg-[#111520] border border-[#f2f0ea]/[0.08] p-5 text-xs text-[#9ea6b8] leading-relaxed space-y-3">
+            <p>
+              The story viewer includes an optional, click-activated regional
+              soundtrack selector. Each 32-second loop is trimmed from an open-licensed
+              or public-domain recording and self-hosted under{' '}
+              <span className="font-mono-num text-[#f2f0ea]">/audio/</span> so it
+              lazy-loads only when you tap play—with zero third-party requests or tracking.
+            </p>
+            <div className="divide-y divide-[#f2f0ea]/[0.08] border-t border-[#f2f0ea]/[0.08]">
+              {Object.values(FOLK_TRACK_INFO).map((track) => (
+                <div
+                  key={track.src}
+                  className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                >
+                  <div>
+                    <div className="text-[#f2f0ea] font-medium">
+                      {track.title}{' '}
+                      <span className="text-[#8e97ab] font-normal">
+                        · {track.regionLabel}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#8e97ab]">
+                      {track.artist} · {track.license}
+                    </div>
+                  </div>
+                  <a
+                    href={track.sourceUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#fcd116] hover:underline underline-offset-2 inline-flex items-center gap-1 shrink-0"
+                  >
+                    <span>Wikimedia Commons</span>
+                    <ArrowUpRight className="w-3 h-3" strokeWidth={1.5} />
+                  </a>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       </main>

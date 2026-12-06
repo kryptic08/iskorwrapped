@@ -13,11 +13,10 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { HeatwavePalette, PlaceRecord, PlacesDataset, PosterColorway } from '../types';
+import type { HeatwavePalette, PlaceRecord, PlacesDataset } from '../types';
 import {
   BRAND,
   HEATWAVE_PALETTES,
-  POSTER_COLORWAYS,
   computeCivicEquivalents,
   formatNumberCompact,
   formatPesoCompact,
@@ -165,19 +164,21 @@ function pickRandom<T>(items: readonly T[]): T {
 
 function opinionTileStyle(
   opinion: string | undefined,
-  colorway: PosterColorway
+  palette: HeatwavePalette
 ): { bg: string; ink: string; code: string } {
-  if (!opinion) return { bg: colorway.well, ink: colorway.inkMuted, code: '' };
+  if (!opinion) {
+    return { bg: 'rgba(255,255,255,0.08)', ink: palette.inkMuted, code: '' };
+  }
   const low = opinion.toLowerCase();
   if (low.includes('unmodified') || low.includes('unqualified')) {
-    return { bg: colorway.positive, ink: '#ffffff', code: 'U' };
+    return { bg: palette.positive, ink: '#080b14', code: 'U' };
   }
-  if (low.includes('adverse')) return { bg: colorway.alert, ink: '#ffffff', code: 'A' };
-  if (low.includes('disclaimer')) return { bg: colorway.alert, ink: '#ffffff', code: 'D' };
+  if (low.includes('adverse')) return { bg: palette.alert, ink: '#ffffff', code: 'A' };
+  if (low.includes('disclaimer')) return { bg: palette.alert, ink: '#ffffff', code: 'D' };
   if (low.includes('qualified') || low.includes('modified')) {
-    return { bg: colorway.ochre, ink: '#ffffff', code: 'Q' };
+    return { bg: palette.ochre, ink: '#080b14', code: 'Q' };
   }
-  return { bg: colorway.well, ink: colorway.inkMuted, code: '·' };
+  return { bg: 'rgba(255,255,255,0.08)', ink: palette.inkMuted, code: '·' };
 }
 
 export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
@@ -192,9 +193,6 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const [paused, setPaused] = useState(false);
   const [activePalette, setActivePalette] = useState<HeatwavePalette>(() =>
     pickRandom(HEATWAVE_PALETTES)
-  );
-  const [posterColorway, setPosterColorway] = useState<PosterColorway>(() =>
-    pickRandom(POSTER_COLORWAYS)
   );
   const [soundOn, setSoundOn] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -261,14 +259,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     progressRef.current = 0;
     setProgress(0);
     setActivePalette(pickRandom(HEATWAVE_PALETTES));
-    setPosterColorway(pickRandom(POSTER_COLORWAYS));
     setPngPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
     if (soundOn && audioPlayerRef.current) {
       const nextRegion = resolveFolkRegion(place);
-      audioPlayerRef.current.switchRegion(nextRegion);
+      void audioPlayerRef.current.switchRegion(nextRegion);
     }
   }, [place.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -293,7 +290,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     };
   }, []);
 
-  const handleToggleSound = (e: React.MouseEvent) => {
+  const handleToggleSound = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!audioPlayerRef.current) {
       audioPlayerRef.current = new RegionalFolkPlayer();
@@ -302,10 +299,14 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
       audioPlayerRef.current.stop();
       setSoundOn(false);
     } else {
-      audioPlayerRef.current.start(folkRegion);
       setSoundOn(true);
       const track = FOLK_TRACK_INFO[folkRegion];
       showToast(`♪ ${track.title} · ${track.regionLabel}`);
+      const ok = await audioPlayerRef.current.start(folkRegion);
+      if (!ok) {
+        setSoundOn(false);
+        showToast('Audio unavailable — tap again to retry');
+      }
     }
   };
 
@@ -461,8 +462,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
       );
       return await generatePlacePngBlob(frame, {
         pixelRatio: 2,
-        backgroundColor:
-          slide === TOTAL_SLIDES - 1 ? posterColorway.ground : '#07090f',
+        backgroundColor: activePalette.bg,
       });
     } finally {
       setCaptureReferences(false);
@@ -609,57 +609,80 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
         onTouchEnd={handleTouchEnd}
         className="relative w-full h-[100dvh] md:w-auto md:h-[calc(100dvh-20px)] md:max-h-[1040px] md:aspect-[9/16] max-w-[100vw] md:rounded-[22px] overflow-hidden overscroll-none touch-none shadow-[0_28px_90px_rgba(0,0,0,0.92)] md:border md:border-white/14 flex flex-col select-none shrink-0"
         style={{
-          backgroundColor:
-            slide === TOTAL_SLIDES - 1 ? posterColorway.ground : '#07090f',
-          color: slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#f5f3ee',
+          backgroundColor: activePalette.bg,
+          color: activePalette.ink,
         }}
       >
-        {/* BACKDROP: HEATWAVE + RIBBONS ON SLIDES 0–4; PRINT STOCK + CONTOUR ARCS + GRAIN ON SLIDE 5 */}
+        {/* BACKDROP: UNIFIED HEATWAVE SHADER ACROSS ALL SLIDES + POSTER GRAIN & CONTOUR ARCS ON SLIDE 5 */}
+        <HeatwaveStage
+          palette={activePalette}
+          variant="story"
+          shape={heatwaveCfg.shape}
+          source={heatwaveCfg.source}
+          opacity={slide === TOTAL_SLIDES - 1 ? 0.52 : heatwaveCfg.opacity}
+        />
         {slide < TOTAL_SLIDES - 1 ? (
-          <>
-            <HeatwaveStage
-              palette={activePalette}
-              variant="story"
-              shape={heatwaveCfg.shape}
-              source={heatwaveCfg.source}
-              opacity={heatwaveCfg.opacity}
-            />
-            <SlideOpeningStage
-              slide={slide}
-              palette={activePalette}
-              triggerKey={animKey}
-            />
-          </>
+          <SlideOpeningStage
+            slide={slide}
+            palette={activePalette}
+            triggerKey={animKey}
+          />
         ) : (
           <>
-            {/* Top-corner contour bands / signal arcs leaving a calm center field */}
+            {/* Spotify-Wrapped diagonal stepped ribbon slash across the top masthead */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[34%] overflow-hidden"
+            >
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={`s5-ribbon-${i}`}
+                  className="absolute shadow-[0_12px_28px_rgba(0,0,0,0.55)]"
+                  style={{
+                    width: '148%',
+                    height: `${54 - i * 6}px`,
+                    left: '-24%',
+                    top: `${-16 + i * 32}px`,
+                    transform: 'rotate(-11deg)',
+                    background: `linear-gradient(95deg, ${activePalette.colors[0]}ee 0%, ${
+                      i % 2 === 0 ? activePalette.colors[1] : activePalette.colors[2]
+                    }e8 48%, ${activePalette.colors[3]}e6 96%)`,
+                    borderBottom: '1px solid rgba(255,255,255,0.16)',
+                    opacity: 0.92 - i * 0.1,
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* Calm dark velvet center scrim keeping diagonal ribbon punch at top while sharpening scoreboard/ledger legibility */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(7,9,15,0.20) 0%, rgba(7,9,15,0.44) 17%, rgba(7,9,15,0.88) 31%, rgba(7,9,15,0.92) 70%, rgba(7,9,15,0.97) 100%)',
+              }}
+            />
+
+            {/* Subtle top-corner contour signal arcs leaving a calm dark center */}
             <svg
               aria-hidden="true"
               viewBox="0 0 400 720"
               preserveAspectRatio="none"
               className="pointer-events-none absolute inset-0 w-full h-full"
             >
-              <g fill="none" stroke={posterColorway.arcStroke} strokeWidth="1.2">
-                <circle cx="330" cy="36" r="88" />
-                <circle cx="330" cy="36" r="138" />
-                <circle cx="330" cy="36" r="192" />
-                <circle cx="330" cy="36" r="248" />
+              <g fill="none" stroke={activePalette.arcStroke} strokeWidth="1.1">
+                <circle cx="336" cy="48" r="96" />
+                <circle cx="336" cy="48" r="152" />
+                <circle cx="336" cy="48" r="212" />
               </g>
-              <line
-                x1="0"
-                y1="0"
-                x2="400"
-                y2="0"
-                stroke={posterColorway.accent}
-                strokeWidth="4"
-              />
             </svg>
 
-            {/* Uncoated paper / risograph tactile grain texture */}
+            {/* Tactile film grain texture */}
             <svg
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 w-full h-full"
-              style={{ opacity: posterColorway.mode === 'light' ? 0.11 : 0.06 }}
+              style={{ opacity: 0.055 }}
             >
               <filter id={grainFilterId}>
                 <feTurbulence
@@ -701,22 +724,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     setProgress(0);
                     setSlide(idx);
                   }}
-                  className="h-[3px] flex-1 rounded-full overflow-hidden cursor-pointer"
-                  style={{
-                    backgroundColor:
-                      slide === TOTAL_SLIDES - 1
-                        ? posterColorway.rule
-                        : 'rgba(255,255,255,0.2)',
-                  }}
+                  className="h-[3px] flex-1 rounded-full overflow-hidden cursor-pointer bg-white/20"
                 >
                   <div
                     className="h-full rounded-full"
                     style={{
                       width: `${fill}%`,
-                      backgroundColor:
-                        slide === TOTAL_SLIDES - 1
-                          ? posterColorway.accent
-                          : activePalette.accent,
+                      backgroundColor: activePalette.accent,
                     }}
                   />
                 </button>
@@ -728,46 +742,18 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <WeighingScaleLogo
                 className="w-4 h-4 shrink-0"
-                color={
-                  slide === TOTAL_SLIDES - 1
-                    ? posterColorway.accent
-                    : activePalette.accent
-                }
+                color={activePalette.accent}
               />
               <div className="flex flex-col min-w-0 flex-1">
                 <div className="flex items-baseline gap-1.5 min-w-0">
-                  <span
-                    className="font-heading font-semibold text-xs shrink-0 leading-none"
-                    style={{
-                      color:
-                        slide === TOTAL_SLIDES - 1
-                          ? posterColorway.ink
-                          : '#ffffff',
-                    }}
-                  >
+                  <span className="font-heading font-semibold text-xs shrink-0 leading-none text-white">
                     {BRAND.name}
                   </span>
-                  <span
-                    className="font-mono-num text-[10.5px] truncate min-w-0 leading-none"
-                    style={{
-                      color:
-                        slide === TOTAL_SLIDES - 1
-                          ? posterColorway.inkMuted
-                          : 'rgba(255,255,255,0.75)',
-                    }}
-                  >
+                  <span className="font-mono-num text-[10.5px] truncate min-w-0 leading-none text-white/75">
                     · {place.name}
                   </span>
                 </div>
-                <span
-                  className="hidden sm:block mt-0.5 text-[9.5px] font-mono-num leading-none truncate"
-                  style={{
-                    color:
-                      slide === TOTAL_SLIDES - 1
-                        ? posterColorway.inkMuted
-                        : 'rgba(255,255,255,0.65)',
-                  }}
-                >
+                <span className="hidden sm:block mt-0.5 text-[9.5px] font-mono-num leading-none truncate text-white/65">
                   {BRAND.tagline}
                 </span>
               </div>
@@ -785,19 +771,11 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     : `Play ${FOLK_TRACK_INFO[folkRegion].regionLabel}`
                 }
                 className="w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer"
-                style={
-                  slide === TOTAL_SLIDES - 1
-                    ? {
-                        backgroundColor: soundOn ? posterColorway.stampBg : posterColorway.well,
-                        borderColor: posterColorway.rule,
-                        color: soundOn ? posterColorway.stampInk : posterColorway.ink,
-                      }
-                    : {
-                        backgroundColor: soundOn ? activePalette.accent : 'rgba(8,11,20,0.65)',
-                        borderColor: 'rgba(255,255,255,0.16)',
-                        color: soundOn ? '#080b14' : '#ffffff',
-                      }
-                }
+                style={{
+                  backgroundColor: soundOn ? activePalette.accent : 'rgba(8,11,20,0.65)',
+                  borderColor: 'rgba(255,255,255,0.16)',
+                  color: soundOn ? '#080b14' : '#ffffff',
+                }}
               >
                 {soundOn ? (
                   <Volume2 className="w-3 h-3" strokeWidth={1.75} />
@@ -823,20 +801,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 type="button"
                 onClick={handleShare}
                 aria-label="Share story"
-                className="w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer"
-                style={
-                  slide === TOTAL_SLIDES - 1
-                    ? {
-                        backgroundColor: posterColorway.well,
-                        borderColor: posterColorway.rule,
-                        color: posterColorway.ink,
-                      }
-                    : {
-                        backgroundColor: 'rgba(8,11,20,0.65)',
-                        borderColor: 'rgba(255,255,255,0.16)',
-                        color: '#ffffff',
-                      }
-                }
+                className="w-7 h-7 rounded-full bg-[#080b14]/65 hover:bg-[#131824] border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
               >
                 <Share2 className="w-3 h-3" strokeWidth={1.5} />
               </button>
@@ -844,20 +809,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close wrapped"
-                className="w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer"
-                style={
-                  slide === TOTAL_SLIDES - 1
-                    ? {
-                        backgroundColor: posterColorway.well,
-                        borderColor: posterColorway.rule,
-                        color: posterColorway.ink,
-                      }
-                    : {
-                        backgroundColor: 'rgba(8,11,20,0.65)',
-                        borderColor: 'rgba(255,255,255,0.16)',
-                        color: '#ffffff',
-                      }
-                }
+                className="w-7 h-7 rounded-full bg-[#080b14]/65 hover:bg-[#131824] border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" strokeWidth={1.5} />
               </button>
@@ -867,7 +819,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
 
         {/* Toast */}
         {toast && (
-          <div className="absolute top-[74px] left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-[#fcd116] text-[#080b14] text-xs font-semibold shadow-xl whitespace-nowrap">
+          <div className="absolute top-[74px] left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-[#fcd116] text-[#080b14] text-xs font-semibold shadow-xl max-w-[90%] truncate">
             {toast}
           </div>
         )}
@@ -1665,13 +1617,15 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           )}
 
           {/* ================================================================= */}
-          {/* SLIDE 5: PRINT-GRADE ZERO-TRUNCATION SWISS RECEIPT POSTER          */}
+          {/* SLIDE 5: SPOTIFY-WRAPPED DARK-THERMAL EDITORIAL RECEIPT POSTER    */}
           {/* ================================================================= */}
           {slide === 5 && (
             <div
               key={`s5-${place.id}`}
-              className="relative flex-1 min-h-0 px-4 sm:px-5 pt-1 pb-1.5 flex flex-col justify-between gap-1.5"
-              style={{ color: posterColorway.ink }}
+              className={`relative flex-1 min-h-0 px-4 sm:px-5 ${
+                captureReferences ? 'pt-5 pb-2.5' : 'pt-2 pb-2'
+              } flex flex-col justify-between gap-2`}
+              style={{ color: activePalette.ink }}
             >
               {(() => {
                 const finishRate =
@@ -1700,167 +1654,199 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 );
                 const posterTitleClass =
                   place.name.length > 22
-                    ? 'text-[22px] sm:text-[26px]'
-                    : place.name.length > 15
-                    ? 'text-[25px] sm:text-[29px]'
-                    : 'text-[28px] sm:text-[33px]';
+                    ? 'text-[26px] sm:text-[32px]'
+                    : place.name.length > 16
+                    ? 'text-[32px] sm:text-[38px]'
+                    : place.name.length > 10
+                    ? 'text-[39px] sm:text-[46px]'
+                    : 'text-[48px] sm:text-[56px]';
 
                 return (
                   <>
-                    {/* 1. Print Registration & Masthead */}
-                    <div
-                      className="relative z-10 story-stagger-1 pb-2 border-b space-y-1"
-                      style={{ borderColor: posterColorway.rule }}
-                    >
-                      <div
-                        className="flex flex-wrap items-baseline justify-between gap-x-2 text-[9px] font-mono-num uppercase tracking-[0.08em]"
-                        style={{ color: posterColorway.inkMuted }}
-                      >
+                    {/* TIER 1: COMMANDING WRAPPED MASTHEAD OVER DIAGONAL RIBBONS */}
+                    <div className="relative z-10 story-stagger-1 pt-0.5 space-y-1.5 shrink-0">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-[9.5px] font-mono-num uppercase tracking-[0.09em] text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
                         <span>
-                          NO. {BRAND.year} · {place.psgcCode ? `PSGC ${place.psgcCode.slice(0, 6)}` : 'PH-00'}
+                          {captureReferences
+                            ? `${BRAND.name.toUpperCase()} ${BRAND.year}`
+                            : `NO. ${BRAND.year} · ${place.psgcCode ? `PSGC ${place.psgcCode.slice(0, 6)}` : 'PH-00'}`}
                         </span>
-                        <span className="text-right">
+                        <span className="text-right font-semibold">
                           {isNational ? 'Republic of the Philippines' : formatShortLocation(place)}
                         </span>
                       </div>
 
                       <h3
-                        className={`font-display ${posterTitleClass} leading-[0.94] text-balance tracking-[-0.01em]`}
+                        className={`font-display ${posterTitleClass} leading-[0.9] text-white text-balance tracking-[-0.015em] drop-shadow-[0_6px_24px_rgba(0,0,0,0.82)]`}
                       >
                         {place.name}
                       </h3>
 
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span
-                          className="px-2 py-0.5 text-[9px] font-mono-num font-bold uppercase tracking-[0.05em]"
+                          className="px-2 py-0.5 text-[9.5px] font-mono-num font-bold uppercase tracking-[0.06em] shadow-sm"
                           style={{
-                            backgroundColor: posterColorway.stampBg,
-                            color: posterColorway.stampInk,
+                            backgroundColor: activePalette.stampBg,
+                            color: activePalette.stampInk,
                           }}
                         >
                           COA CY {coa.latestYear} · {coa.opinion}
                         </span>
-                        <span
-                          className="text-[10.5px] font-semibold leading-tight"
-                          style={{ color: posterColorway.inkMuted }}
-                        >
+                        <span className="text-[11.5px] font-semibold leading-tight text-white/95 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
                           {isNational
                             ? `${dataset.summary.totalPlaces.toLocaleString()} places · DPWH 2022–25`
                             : wrappedRecap.personaTitle}
                         </span>
                       </div>
+
+                      <div
+                        className="flex flex-wrap items-center justify-between gap-x-2 text-[9.5px] font-mono-num"
+                        style={{ color: activePalette.inkMuted }}
+                      >
+                        <span>
+                          {place.pop2024 > 0 ? `Pop ${formatNumberCompact(place.pop2024)}` : 'PH Civic Ledger'}
+                        </span>
+                        <span>
+                          {isNational
+                            ? `${dpwh.totalProjects.toLocaleString()} DPWH contracts`
+                            : `Rank ${peerRankText} · ${wrappedRecap.peerGroupLabel}`}
+                        </span>
+                      </div>
                     </div>
 
-                    {/* 2. Dual Asymmetric Hero Metrics (Pure Hairline Grid, Zero Translucent Bubbles) */}
+                    {/* TIER 2: MONUMENTAL DUAL SCOREBOARD BAND */}
                     <div
-                      className="relative z-10 story-stagger-2 grid grid-cols-2 divide-x shrink-0"
-                      style={{ borderColor: posterColorway.rule }}
+                      className="relative z-10 story-stagger-2 grid grid-cols-2 divide-x border-y py-3.5 px-3 -mx-1 shrink-0"
+                      style={{
+                        backgroundColor: activePalette.well,
+                        borderColor: activePalette.rule,
+                      }}
                     >
                       {/* Left Hero: DPWH Finished + 4-Yr Bars */}
-                      <div className="pr-3 py-1 min-w-0 flex flex-col justify-between">
+                      <div className="pr-3 min-w-0 flex flex-col justify-between">
                         <div
-                          className="text-[8.5px] font-mono-num uppercase tracking-[0.08em]"
-                          style={{ color: posterColorway.inkMuted }}
+                          className="flex items-center gap-1.5 text-[9px] font-mono-num font-semibold uppercase tracking-[0.09em]"
+                          style={{ color: activePalette.inkMuted }}
                         >
-                          DPWH Finished
+                          <span
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: activePalette.positive }}
+                          />
+                          <span>DPWH Finished</span>
                         </div>
-                        <div className="flex items-end justify-between gap-2 mt-0.5">
+                        <div className="flex items-end justify-between gap-2 mt-1.5">
                           <div className="bento-cqi min-w-0 flex-1">
                             <FitMetric
                               text={Math.round(animCompleted).toLocaleString()}
                               variant="heavy"
-                              fill={74}
-                              minPx={24}
-                              maxPx={38}
-                              className="animate-num-pop"
+                              fill={80}
+                              minPx={34}
+                              maxPx={54}
+                              className="animate-num-pop text-white"
                             />
                           </div>
-                          <div className="flex items-end gap-[3px] h-6 pb-0.5 shrink-0" aria-hidden="true">
+                          <div className="flex items-end gap-[3.5px] shrink-0 pb-0.5" aria-hidden="true">
                             {dpwhBars.map((b) => {
                               const hPct = Math.max(22, Math.round((b.val / maxBarVal) * 100));
                               const isPeak = b.val === maxBarVal && b.val > 0;
                               return (
-                                <div
-                                  key={b.year}
-                                  className="w-1.5 rounded-[1px]"
-                                  style={{
-                                    height: `${hPct}%`,
-                                    backgroundColor: isPeak
-                                      ? posterColorway.positive
-                                      : posterColorway.rule,
-                                  }}
-                                />
+                                <div key={b.year} className="flex flex-col items-center gap-0.5">
+                                  <div className="h-8 flex items-end">
+                                    <div
+                                      className="w-2 rounded-[1px]"
+                                      style={{
+                                        height: `${hPct}%`,
+                                        backgroundColor: isPeak
+                                          ? activePalette.positive
+                                          : activePalette.rule,
+                                      }}
+                                    />
+                                  </div>
+                                  <span
+                                    className="text-[7px] font-mono-num leading-none"
+                                    style={{ color: activePalette.inkMuted }}
+                                  >
+                                    {String(b.year).slice(2)}
+                                  </span>
+                                </div>
                               );
                             })}
                           </div>
                         </div>
-                        <div className="mt-1.5 space-y-1">
+                        <div className="mt-2 space-y-1">
                           <div
-                            className="h-[2.5px] w-full overflow-hidden"
-                            style={{ backgroundColor: posterColorway.rule }}
+                            className="h-[3.5px] w-full overflow-hidden"
+                            style={{ backgroundColor: activePalette.rule }}
                           >
                             <div
                               className="h-full"
                               style={{
                                 width: `${Math.min(100, Math.max(4, finishRate))}%`,
-                                backgroundColor: posterColorway.positive,
+                                backgroundColor: activePalette.positive,
                               }}
                             />
                           </div>
                           <div
-                            className="text-[9px] font-mono-num font-semibold"
-                            style={{ color: posterColorway.positive }}
+                            className="text-[10px] font-mono-num font-semibold"
+                            style={{ color: activePalette.positive }}
                           >
                             {finishRate}% of 2022–24 done
                           </div>
                         </div>
                       </div>
 
-                      {/* Right Hero: Direct COA + 0% DPWH */}
+                      {/* Right Hero: Direct COA + 0% DPWH (Focal Accent Color) */}
                       <div
-                        className="pl-3 py-1 min-w-0 flex flex-col justify-between"
-                        style={{ borderColor: posterColorway.rule }}
+                        className="pl-3 min-w-0 flex flex-col justify-between"
+                        style={{ borderColor: activePalette.rule }}
                       >
                         <div
-                          className="text-[8.5px] font-mono-num uppercase tracking-[0.08em]"
-                          style={{ color: posterColorway.inkMuted }}
+                          className="flex items-center gap-1.5 text-[9px] font-mono-num font-semibold uppercase tracking-[0.09em]"
+                          style={{ color: activePalette.inkMuted }}
                         >
-                          Direct COA + 0%
+                          <span
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: activePalette.accent }}
+                          />
+                          <span>Direct COA + 0%</span>
                         </div>
-                        <div className="bento-cqi min-w-0 w-full mt-0.5">
+                        <div
+                          className="bento-cqi min-w-0 w-full mt-1.5"
+                          style={{ color: activePalette.accent }}
+                        >
                           <FitMetric
                             text={formatPesoCompact(animTotalRisk)}
                             variant="heavy"
-                            fill={82}
-                            minPx={22}
-                            maxPx={38}
+                            fill={86}
+                            minPx={32}
+                            maxPx={54}
                             className="animate-num-pop"
                           />
                         </div>
-                        <div className="mt-1.5 space-y-1">
+                        <div className="mt-2 space-y-1">
                           <div
-                            className="h-[2.5px] w-full overflow-hidden flex gap-[1px]"
-                            style={{ backgroundColor: posterColorway.rule }}
+                            className="h-[3.5px] w-full overflow-hidden flex gap-[1px]"
+                            style={{ backgroundColor: activePalette.rule }}
                           >
                             {coa.directSpendingFlagsPhp > 0 && (
                               <div
                                 className="h-full"
                                 style={{
                                   width: `${Math.max(5, coaSplitPct)}%`,
-                                  backgroundColor: posterColorway.alert,
+                                  backgroundColor: activePalette.alert,
                                 }}
                               />
                             )}
                             {dpwh.stalledBudgetPhp > 0 && (
                               <div
                                 className="h-full flex-1"
-                                style={{ backgroundColor: posterColorway.ochre }}
+                                style={{ backgroundColor: activePalette.ochre }}
                               />
                             )}
                           </div>
                           <div
-                            className="text-[9px] font-mono-num leading-tight"
-                            style={{ color: posterColorway.inkMuted }}
+                            className="text-[10px] font-mono-num leading-tight"
+                            style={{ color: activePalette.inkMuted }}
                           >
                             {formatPesoCompact(coa.directSpendingFlagsPhp)} COA · {formatPesoCompact(dpwh.stalledBudgetPhp)} 0%
                           </div>
@@ -1868,24 +1854,21 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       </div>
                     </div>
 
-                    {/* 3. Crisp 2-Column Swiss Civic Ledger (Zero Ellipses; Long Names Wrap Cleanly) */}
-                    <div
-                      className="relative z-10 story-stagger-2 pt-2 border-t grid grid-cols-[0.92fr_1.08fr] text-left"
-                      style={{ borderColor: posterColorway.rule }}
-                    >
+                    {/* TIER 3: WRAPPED 2-COLUMN NUMBERED TOP LIST (ZERO ELLIPSES) */}
+                    <div className="relative z-10 story-stagger-2 grid grid-cols-[0.88fr_1.12fr] text-left shrink-0">
                       {/* Left Column */}
                       <div className="pr-2.5 min-w-0">
                         <div
-                          className="text-[8.5px] font-mono-num font-bold uppercase tracking-[0.08em] pb-1 mb-1 border-b"
+                          className="text-[9px] font-mono-num font-bold uppercase tracking-[0.10em] pb-1.5 mb-2 border-b"
                           style={{
-                            borderColor: posterColorway.rule,
-                            color: posterColorway.inkMuted,
+                            borderColor: activePalette.rule,
+                            color: activePalette.inkMuted,
                           }}
                         >
                           {isNational ? 'Top rated cities' : 'Built · DPWH'}
                         </div>
                         {isNational ? (
-                          <ol className="space-y-1 text-[10px] leading-snug">
+                          <ol className="space-y-2 text-[11.5px] leading-snug">
                             {topPerformingCities.slice(0, 4).map((city, idx) => (
                               <li key={city.id}>
                                 <button
@@ -1896,16 +1879,16 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                                 >
                                   <span className="leading-tight">
                                     <span
-                                      className="font-mono-num font-bold mr-1"
-                                      style={{ color: posterColorway.positive }}
+                                      className="font-mono-num font-bold mr-1.5"
+                                      style={{ color: activePalette.positive }}
                                     >
                                       {idx + 1}
                                     </span>
                                     {city.name}
                                   </span>
                                   <span
-                                    className="font-mono-num font-semibold shrink-0 tabular-nums"
-                                    style={{ color: posterColorway.positive }}
+                                    className="font-mono-num font-bold shrink-0 tabular-nums"
+                                    style={{ color: activePalette.positive }}
                                   >
                                     {city.finishRatePct.toFixed(1)}%
                                   </span>
@@ -1914,28 +1897,40 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             ))}
                           </ol>
                         ) : (
-                          <dl className="space-y-1 text-[10px] leading-snug">
-                            <div className="flex justify-between gap-1.5">
-                              <dt style={{ color: posterColorway.inkMuted }}>Roads/Bridges</dt>
-                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                          <dl className="space-y-2 text-[11.5px] leading-snug">
+                            <div className="flex items-baseline justify-between gap-1.5">
+                              <dt className="flex items-baseline gap-1.5 text-white/80">
+                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.positive }}>1</span>
+                                <span>Roads/Bridges</span>
+                              </dt>
+                              <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {roadsAndBridgesBuilt.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-1.5">
-                              <dt style={{ color: posterColorway.inkMuted }}>Flood Ctrl</dt>
-                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                            <div className="flex items-baseline justify-between gap-1.5">
+                              <dt className="flex items-baseline gap-1.5 text-white/80">
+                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.positive }}>2</span>
+                                <span>Flood Ctrl</span>
+                              </dt>
+                              <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {infra.floodBuilt.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-1.5">
-                              <dt style={{ color: posterColorway.inkMuted }}>Schools</dt>
-                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                            <div className="flex items-baseline justify-between gap-1.5">
+                              <dt className="flex items-baseline gap-1.5 text-white/80">
+                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.positive }}>3</span>
+                                <span>Schools</span>
+                              </dt>
+                              <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {infra.schoolsBuilt.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-1.5">
-                              <dt style={{ color: posterColorway.inkMuted }}>Health/Water</dt>
-                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                            <div className="flex items-baseline justify-between gap-1.5">
+                              <dt className="flex items-baseline gap-1.5 text-white/80">
+                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.positive }}>4</span>
+                                <span>Health/Water</span>
+                              </dt>
+                              <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {healthAndWaterBuilt.toLocaleString()}
                               </dd>
                             </div>
@@ -1946,19 +1941,19 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       {/* Right Column */}
                       <div
                         className="pl-2.5 border-l min-w-0"
-                        style={{ borderColor: posterColorway.rule }}
+                        style={{ borderColor: activePalette.rule }}
                       >
                         <div
-                          className="text-[8.5px] font-mono-num font-bold uppercase tracking-[0.08em] pb-1 mb-1 border-b"
+                          className="text-[9px] font-mono-num font-bold uppercase tracking-[0.10em] pb-1.5 mb-2 border-b"
                           style={{
-                            borderColor: posterColorway.rule,
-                            color: posterColorway.inkMuted,
+                            borderColor: activePalette.rule,
+                            color: activePalette.inkMuted,
                           }}
                         >
                           {isNational ? 'Highest direct + 0%' : 'Audit & Context'}
                         </div>
                         {isNational ? (
-                          <ol className="space-y-1 text-[10px] leading-snug">
+                          <ol className="space-y-2 text-[11.5px] leading-snug">
                             {topMoneyLeftCities.slice(0, 4).map((city, idx) => (
                               <li key={city.id}>
                                 <button
@@ -1969,16 +1964,16 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                                 >
                                   <span className="leading-tight">
                                     <span
-                                      className="font-mono-num font-bold mr-1"
-                                      style={{ color: posterColorway.alert }}
+                                      className="font-mono-num font-bold mr-1.5"
+                                      style={{ color: activePalette.alert }}
                                     >
                                       {idx + 1}
                                     </span>
                                     {city.name}
                                   </span>
                                   <span
-                                    className="font-mono-num font-semibold shrink-0 tabular-nums"
-                                    style={{ color: posterColorway.accent }}
+                                    className="font-mono-num font-bold shrink-0 tabular-nums"
+                                    style={{ color: activePalette.accent }}
                                   >
                                     {formatPesoCompact(city.moneyLeftHangingPhp)}
                                   </span>
@@ -1987,33 +1982,43 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             ))}
                           </ol>
                         ) : (
-                          <dl className="space-y-1 text-[10px] leading-snug">
-                            <div className="flex justify-between gap-1.5">
-                              <dt style={{ color: posterColorway.inkMuted }}>0% Works</dt>
+                          <dl className="space-y-2 text-[11.5px] leading-snug">
+                            <div className="flex items-baseline justify-between gap-1.5">
+                              <dt className="flex items-baseline gap-1.5 text-white/80">
+                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.accent }}>1</span>
+                                <span>0% Works</span>
+                              </dt>
                               <dd
-                                className="font-mono-num font-semibold shrink-0 tabular-nums"
-                                style={{ color: posterColorway.accent }}
+                                className="font-mono-num font-bold shrink-0 tabular-nums"
+                                style={{ color: activePalette.accent }}
                               >
                                 {dpwh.stalledCount.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-1.5">
-                              <dt style={{ color: posterColorway.inkMuted }}>₱48M–100M</dt>
-                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                            <div className="flex items-baseline justify-between gap-1.5">
+                              <dt className="flex items-baseline gap-1.5 text-white/80">
+                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.accent }}>2</span>
+                                <span>₱48M–100M</span>
+                              </dt>
+                              <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {dpwh.thresholdClusterCount.toLocaleString()}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-1.5">
-                              <dt style={{ color: posterColorway.inkMuted }}>Top 1 Share</dt>
-                              <dd className="font-mono-num font-semibold shrink-0 tabular-nums">
+                            <div className="flex items-baseline justify-between gap-1.5">
+                              <dt className="flex items-baseline gap-1.5 text-white/80">
+                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.accent }}>3</span>
+                                <span>Top 1 Share</span>
+                              </dt>
+                              <dd className="font-mono-num font-bold text-white shrink-0 tabular-nums">
                                 {dpwh.top1ContractorSharePct > 0 ? `${dpwh.top1ContractorSharePct}%` : '—'}
                               </dd>
                             </div>
-                            <div className="flex justify-between items-start gap-1.5">
-                              <dt className="shrink-0" style={{ color: posterColorway.inkMuted }}>
-                                Twin
+                            <div className="flex items-baseline justify-between gap-1.5">
+                              <dt className="flex items-baseline gap-1.5 shrink-0 text-white/80">
+                                <span className="font-mono-num text-[9.5px] font-bold" style={{ color: activePalette.accent }}>4</span>
+                                <span>Twin</span>
                               </dt>
-                              <dd className="font-semibold text-right leading-[1.15]">
+                              <dd className="font-semibold text-[11px] text-white text-right leading-[1.15]">
                                 {place.placeTwin ? place.placeTwin.name : peerRankText}
                               </dd>
                             </div>
@@ -2022,32 +2027,42 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       </div>
                     </div>
 
-                    {/* 4. Stamped 9-Year COA Audit Trail (2017–25) */}
+                    {/* TIER 4A: STAMPED 9-YEAR COA AUDIT TRAIL WITH YEAR TICKS (2017–25) */}
                     {hasAuditHistory && (
                       <div
-                        className="relative z-10 story-stagger-3 flex items-center justify-between gap-2 pt-2 border-t shrink-0"
-                        style={{ borderColor: posterColorway.rule }}
+                        className="relative z-10 story-stagger-3 pt-2.5 border-t space-y-1.5 shrink-0"
+                        style={{ borderColor: activePalette.rule }}
                       >
-                        <span
-                          className="text-[8.5px] font-mono-num uppercase tracking-[0.08em] shrink-0"
-                          style={{ color: posterColorway.inkMuted }}
-                        >
-                          COA 17–25
-                        </span>
-                        <div className="grid grid-cols-9 gap-1 flex-1 max-w-[235px]">
+                        <div className="flex items-baseline justify-between gap-2 text-[8.5px] font-mono-num uppercase tracking-[0.08em]">
+                          <span className="font-bold text-white">COA Audit 17–25</span>
+                          <span style={{ color: activePalette.inkMuted }}>
+                            U Clean · Q Qual · A Adv
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-9 gap-1.5">
                           {AUDIT_YEARS.map((yr) => {
                             const { bg, ink, code } = opinionTileStyle(
                               opinionByYear.get(yr),
-                              posterColorway
+                              activePalette
                             );
                             return (
                               <div
                                 key={yr}
-                                className="h-3.5 rounded-[2px] flex items-center justify-center font-mono-num font-bold text-[7.5px]"
-                                style={{ backgroundColor: bg, color: ink }}
+                                className="flex flex-col items-center gap-0.5"
                                 title={`CY ${yr}: ${opinionByYear.get(yr) ?? 'No record'}`}
                               >
-                                {code}
+                                <div
+                                  className="w-full h-5 rounded-[2px] flex items-center justify-center font-mono-num font-bold text-[9px]"
+                                  style={{ backgroundColor: bg, color: ink }}
+                                >
+                                  {code}
+                                </div>
+                                <span
+                                  className="text-[7.5px] font-mono-num leading-none"
+                                  style={{ color: activePalette.inkMuted }}
+                                >
+                                  &apos;{String(yr).slice(2)}
+                                </span>
                               </div>
                             );
                           })}
@@ -2055,89 +2070,109 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       </div>
                     )}
 
-                    {/* 5. Perforated Receipt Cut Line + 4-Up Scale Equivalent Receipt */}
-                    <div className="relative z-10 story-stagger-3 pt-2 shrink-0">
-                      {/* Tactile perforated cut divider */}
-                      <div
-                        className="relative border-t border-dashed mb-1.5"
-                        style={{ borderColor: posterColorway.rule }}
-                      />
+                    {/* TIER 4B: PERFORATED RECEIPT CUT LINE + 4-UP SCALE EQUIVALENT */}
+                    <div className="relative z-10 story-stagger-3 shrink-0">
+                      <div className="relative flex items-center mb-2">
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 rounded-full -ml-1.5 mr-1 shrink-0"
+                          style={{ backgroundColor: activePalette.bg }}
+                        />
+                        <div
+                          className="flex-1 border-t border-dashed"
+                          style={{ borderColor: activePalette.rule }}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 rounded-full ml-1 -mr-1.5 shrink-0"
+                          style={{ backgroundColor: activePalette.bg }}
+                        />
+                      </div>
 
                       <div
-                        className="flex items-baseline justify-between gap-2 mb-1 text-[8.5px] font-mono-num uppercase tracking-[0.07em]"
-                        style={{ color: posterColorway.inkMuted }}
+                        className="flex items-baseline justify-between gap-2 mb-1.5 text-[9px] font-mono-num uppercase tracking-[0.08em]"
+                        style={{ color: activePalette.inkMuted }}
                       >
-                        <span className="font-bold" style={{ color: posterColorway.ink }}>
+                        <span className="font-bold text-white">
                           Scale Equivalent
                         </span>
                         <span>Not cash to spend</span>
                       </div>
 
                       <div
-                        className="grid grid-cols-4 divide-x text-center py-1.5 border"
+                        className="grid grid-cols-4 divide-x text-center py-2.5 border"
                         style={{
-                          backgroundColor: posterColorway.well,
-                          borderColor: posterColorway.rule,
+                          backgroundColor: activePalette.well,
+                          borderColor: activePalette.rule,
                         }}
                       >
                         <div className="px-1">
                           <div
-                            className="font-mono-num font-bold text-[11px] tabular-nums"
-                            style={{ color: posterColorway.accent }}
+                            className="font-mono-num font-bold text-[14px] tabular-nums leading-tight"
+                            style={{ color: activePalette.accent }}
                           >
                             {formatNumberCompact(eq.kidsFedYear)}
                           </div>
-                          <div className="text-[8px]" style={{ color: posterColorway.inkMuted }}>
+                          <div className="text-[9px] mt-0.5" style={{ color: activePalette.inkMuted }}>
                             Lunches
                           </div>
                         </div>
-                        <div className="px-1" style={{ borderColor: posterColorway.rule }}>
-                          <div className="font-mono-num font-bold text-[11px] tabular-nums">
+                        <div className="px-1" style={{ borderColor: activePalette.rule }}>
+                          <div className="font-mono-num font-bold text-[14px] text-white tabular-nums leading-tight">
                             {formatNumberCompact(eq.dialysisSessions)}
                           </div>
-                          <div className="text-[8px]" style={{ color: posterColorway.inkMuted }}>
+                          <div className="text-[9px] mt-0.5" style={{ color: activePalette.inkMuted }}>
                             Dialysis
                           </div>
                         </div>
-                        <div className="px-1" style={{ borderColor: posterColorway.rule }}>
+                        <div className="px-1" style={{ borderColor: activePalette.rule }}>
                           <div
-                            className="font-mono-num font-bold text-[11px] tabular-nums"
-                            style={{ color: posterColorway.positive }}
+                            className="font-mono-num font-bold text-[14px] tabular-nums leading-tight"
+                            style={{ color: activePalette.positive }}
                           >
                             {formatNumberCompact(eq.classrooms)}
                           </div>
-                          <div className="text-[8px]" style={{ color: posterColorway.inkMuted }}>
+                          <div className="text-[9px] mt-0.5" style={{ color: activePalette.inkMuted }}>
                             Rooms
                           </div>
                         </div>
-                        <div className="px-1" style={{ borderColor: posterColorway.rule }}>
+                        <div className="px-1" style={{ borderColor: activePalette.rule }}>
                           <div
-                            className="font-mono-num font-bold text-[11px] tabular-nums"
-                            style={{ color: posterColorway.ochre }}
+                            className="font-mono-num font-bold text-[14px] tabular-nums leading-tight"
+                            style={{ color: activePalette.ochre }}
                           >
                             {workdaysShort}
                           </div>
-                          <div className="text-[8px]" style={{ color: posterColorway.inkMuted }}>
+                          <div className="text-[9px] mt-0.5" style={{ color: activePalette.inkMuted }}>
                             Wage/fam
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* 6. Trading-Card Seal + Colorway Picker & Save Actions */}
+                    {/* TIER 5: HIGH-VISIBILITY SOCIAL STORY BRAND BAR + COLORWAY SWATCHES & SAVE ACTIONS */}
                     <div
-                      className="relative z-40 story-stagger-4 space-y-2 pt-1.5 border-t shrink-0"
-                      style={{ borderColor: posterColorway.rule }}
+                      className="relative z-40 story-stagger-4 space-y-2 pt-2 border-t shrink-0"
+                      style={{ borderColor: activePalette.rule }}
                     >
-                      <div className="flex items-center justify-between gap-2 text-[9px] font-mono-num">
+                      <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
-                          <WeighingScaleLogo className="w-3.5 h-3.5" color={posterColorway.accent} />
-                          <span className="font-heading font-bold text-[10.5px]">
+                          <WeighingScaleLogo className="w-4 h-4 shrink-0" color={activePalette.accent} />
+                          <span className="font-heading font-bold text-[12px] text-white tracking-tight">
                             {BRAND.name}
                           </span>
-                          <span style={{ color: posterColorway.inkMuted }}>{BRAND.year}</span>
+                          <span className="text-[10px] font-mono-num" style={{ color: activePalette.inkMuted }}>
+                            {BRAND.year}
+                          </span>
                         </div>
-                        <span className="font-semibold" style={{ color: posterColorway.ink }}>
+                        <span
+                          className="px-2 py-0.5 border font-mono-num font-bold text-[11px] tracking-[0.03em]"
+                          style={{
+                            color: activePalette.accent,
+                            borderColor: activePalette.accent,
+                            backgroundColor: activePalette.well,
+                          }}
+                        >
                           {BRAND.domain}
                         </span>
                       </div>
@@ -2146,21 +2181,23 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         <div data-interactive="true" className="lg:hidden space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              {POSTER_COLORWAYS.map((cw) => {
-                                const sel = posterColorway.id === cw.id;
+                              {HEATWAVE_PALETTES.map((pal) => {
+                                const sel = activePalette.id === pal.id;
                                 return (
                                   <button
-                                    key={cw.id}
+                                    key={pal.id}
                                     type="button"
-                                    title={cw.name}
-                                    aria-label={`Choose ${cw.name} poster stock`}
-                                    onClick={() => setPosterColorway(cw)}
+                                    title={pal.name}
+                                    aria-label={`Choose ${pal.name} palette`}
+                                    onClick={() => setActivePalette(pal)}
                                     className={`w-5 h-5 rounded-full transition-transform cursor-pointer border ${
-                                      sel ? 'scale-115 ring-2 ring-offset-1' : 'opacity-80'
+                                      sel
+                                        ? 'scale-115 ring-2 ring-white/80 ring-offset-1 ring-offset-[#07090f]'
+                                        : 'opacity-80 hover:opacity-100'
                                     }`}
                                     style={{
-                                      backgroundColor: cw.swatch,
-                                      borderColor: posterColorway.rule,
+                                      background: `linear-gradient(135deg, ${pal.colors[1]}, ${pal.colors[2]}, ${pal.colors[3]})`,
+                                      borderColor: activePalette.rule,
                                     }}
                                   />
                                 );
@@ -2168,9 +2205,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             </div>
                             <span
                               className="text-[9.5px] font-mono-num"
-                              style={{ color: posterColorway.inkMuted }}
+                              style={{ color: activePalette.inkMuted }}
                             >
-                              {posterColorway.name}
+                              {activePalette.name}
                             </span>
                           </div>
 
@@ -2181,8 +2218,8 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                               disabled={exporting}
                               className="py-2 px-3 rounded-full font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
                               style={{
-                                backgroundColor: posterColorway.stampBg,
-                                color: posterColorway.stampInk,
+                                backgroundColor: activePalette.stampBg,
+                                color: activePalette.stampInk,
                               }}
                             >
                               <Download className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
@@ -2194,9 +2231,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                               disabled={exporting}
                               className="py-2 px-3 rounded-full border font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
                               style={{
-                                backgroundColor: posterColorway.well,
-                                borderColor: posterColorway.rule,
-                                color: posterColorway.ink,
+                                backgroundColor: activePalette.well,
+                                borderColor: activePalette.rule,
+                                color: activePalette.ink,
                               }}
                             >
                               <Share2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
@@ -2216,35 +2253,19 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
         {captureReferences ? (
           <div
             className="relative z-30 shrink-0 border-t px-3.5 py-2 text-[8px] leading-[1.38] text-left space-y-0.5"
-            style={
-              slide === TOTAL_SLIDES - 1
-                ? {
-                    backgroundColor: posterColorway.well,
-                    borderColor: posterColorway.rule,
-                    color: posterColorway.inkMuted,
-                  }
-                : {
-                    backgroundColor: '#080b12',
-                    borderColor: 'rgba(255,255,255,0.15)',
-                    color: 'rgba(255,255,255,0.78)',
-                  }
-            }
+            style={{
+              backgroundColor: activePalette.well,
+              borderColor: activePalette.rule,
+              color: activePalette.inkMuted,
+            }}
           >
             <div
               className="flex items-baseline justify-between gap-2 border-b pb-0.5"
-              style={{
-                borderColor:
-                  slide === TOTAL_SLIDES - 1
-                    ? posterColorway.rule
-                    : 'rgba(255,255,255,0.1)',
-              }}
+              style={{ borderColor: activePalette.rule }}
             >
               <span
                 className="font-semibold"
-                style={{
-                  color:
-                    slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#ffffff',
-                }}
+                style={{ color: activePalette.ink }}
               >
                 Public Records · COA CY {coa.latestYear} ({coa.opinion}) &amp; DPWH FY 2022–2025
               </span>
@@ -2253,12 +2274,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               </span>
             </div>
             <div>
-              <strong
-                style={{
-                  color:
-                    slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#ffffff',
-                }}
-              >
+              <strong style={{ color: activePalette.ink }}>
                 Data sources:{' '}
               </strong>
               BetterGovPH on Hugging Face (coa-audits, dpwh-transparency-data, critical-facilities) · PSA OpenSTAT (2024 Census, 2023 FIES) · DOLE-NWPC.
@@ -2268,10 +2284,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               <div className="font-mono-num text-[7.5px]">
                 <strong
                   className="font-sans"
-                  style={{
-                    color:
-                      slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#ffffff',
-                  }}
+                  style={{ color: activePalette.ink }}
                 >
                   Refs:{' '}
                 </strong>
@@ -2289,12 +2302,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               </div>
             )}
             <div>
-              <strong
-                style={{
-                  color:
-                    slide === TOTAL_SLIDES - 1 ? posterColorway.ink : '#ffffff',
-                }}
-              >
+              <strong style={{ color: activePalette.ink }}>
                 How to read:{' '}
               </strong>
               LGU audits &amp; national DPWH works are separate offices; DPWH amounts are contract budgets (not cash paid); {formatPesoCompact(coa.bookkeepingNotesPhp)} in property/ledger notes excluded from scale. Not a finding of wrongdoing. Verify at {BRAND.domain}/method.
@@ -2474,74 +2482,40 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           ))}
         </div>
 
-        {/* Desktop Studio Palette / Colorway Selector */}
-        {slide === TOTAL_SLIDES - 1 ? (
-          <div className="space-y-2 pt-2 border-t border-[#f2f0ea]/[0.08]">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[#9ea6b8]">Poster stock</span>
-              <span className="font-mono-num text-[11px] text-[#fcd116]">
-                {posterColorway.name}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {POSTER_COLORWAYS.map((cw) => {
-                const sel = posterColorway.id === cw.id;
-                return (
-                  <button
-                    key={cw.id}
-                    type="button"
-                    onClick={() => setPosterColorway(cw)}
-                    className={`h-8 px-2 rounded-lg border flex items-center gap-1.5 text-[10.5px] transition-colors cursor-pointer ${
-                      sel
-                        ? 'bg-[#1a2030] border-[#fcd116] text-[#f2f0ea] font-medium'
-                        : 'bg-[#131824] border-[#f2f0ea]/[0.08] text-[#9ea6b8] hover:text-[#f2f0ea]'
-                    }`}
-                  >
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0 border border-white/20"
-                      style={{ backgroundColor: cw.swatch }}
-                    />
-                    <span className="truncate">{cw.name.split(' ')[0]}</span>
-                  </button>
-                );
-              })}
-            </div>
+        {/* Desktop Studio Dark-Thermal Palette Selector */}
+        <div className="space-y-2 pt-2 border-t border-[#f2f0ea]/[0.08]">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[#9ea6b8]">Thermal palette</span>
+            <span className="font-mono-num text-[11px] text-[#fcd116]">
+              {activePalette.name}
+            </span>
           </div>
-        ) : (
-          <div className="space-y-2 pt-2 border-t border-[#f2f0ea]/[0.08]">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[#9ea6b8]">PH Flag palette</span>
-              <span className="font-mono-num text-[11px] text-[#8e97ab]">
-                {activePalette.name}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {HEATWAVE_PALETTES.map((p) => {
-                const sel = activePalette.id === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setActivePalette(p)}
-                    className={`h-9 px-2 rounded-lg border flex items-center gap-1.5 text-[11px] transition-colors cursor-pointer ${
-                      sel
-                        ? 'bg-[#1a2030] border-[#fcd116] text-[#f2f0ea] font-medium'
-                        : 'bg-[#131824] border-[#f2f0ea]/[0.08] text-[#9ea6b8] hover:text-[#f2f0ea]'
-                    }`}
-                  >
-                    <span
-                      className="w-3 h-3 rounded shrink-0"
-                      style={{
-                        background: `linear-gradient(135deg, ${p.colors[1]}, ${p.colors[2]}, ${p.colors[3]})`,
-                      }}
-                    />
-                    <span>{p.name.split(' ')[0]}</span>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {HEATWAVE_PALETTES.map((p) => {
+              const sel = activePalette.id === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setActivePalette(p)}
+                  className={`h-9 px-2 rounded-lg border flex items-center gap-1.5 text-[11px] transition-colors cursor-pointer ${
+                    sel
+                      ? 'bg-[#1a2030] border-[#fcd116] text-[#f2f0ea] font-medium'
+                      : 'bg-[#131824] border-[#f2f0ea]/[0.08] text-[#9ea6b8] hover:text-[#f2f0ea]'
+                  }`}
+                >
+                  <span
+                    className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                    style={{
+                      background: `linear-gradient(135deg, ${p.colors[1]}, ${p.colors[2]}, ${p.colors[3]})`,
+                    }}
+                  />
+                  <span>{p.name.split(' ')[0]}</span>
+                </button>
+              );
+            })}
           </div>
-        )}
+        </div>
 
         {/* Direct Export Actions */}
         <div className="pt-2 border-t border-[#f2f0ea]/[0.08] space-y-2">
