@@ -1,0 +1,19 @@
+node_modules
+dist
+.cache
+*.log
+tsconfig.tsbuildinfo
+.DS_Store
+__pycache__/
+*.pyc
+.env
+.env.*
+
+# Internal pre-launch drafts & unused legacy prototype scripts
+FEASIBILITY_REPORT.md
+DATA_TEST_REPORT.md
+scripts/build_dataset.py
+scripts/enrich_quantitative.py
+scripts/fetch_all_lgu_tables.py
+scripts/fetch_board_members.py
+scripts/fetch_lgu_officials.py

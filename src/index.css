@@ -1,0 +1,309 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Anton', Impact, sans-serif;
+    --font-slim: 'Barlow Condensed', 'Inter', sans-serif;
+    --font-heading: 'Syne', 'Inter', sans-serif;
+    --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html {
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #0b0d14;
+    color: #f4f2ec;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.012em;
+}
+
+.font-slim {
+  font-family: var(--font-slim);
+  font-weight: 200;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-slim-med {
+  font-family: var(--font-slim);
+  font-weight: 300;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+
+.bento-cqi {
+  container-type: inline-size;
+}
+
+.font-heading {
+  font-family: var(--font-heading);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile dark film grain */
+.grain-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.22'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+
+.chamfer-id {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 20px) 0,
+    100% 20px,
+    100% 100%,
+    14px 100%,
+    0 calc(100% - 14px)
+  );
+}
+
+.chamfer-portrait {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% 100%,
+    0 100%
+  );
+}
+
+/* ==========================================================================
+   WRAPPED "OPENING SHAPES" CHOREOGRAPHY (Stepped Prisms, Horizon Orb & Gates)
+   ========================================================================== */
+
+@keyframes prismGateTop {
+  0% {
+    opacity: 0.96;
+    transform: translate3d(-4%, 155px, 0) scale(1.26) rotate(-24deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(-24deg);
+  }
+}
+
+@keyframes prismGateBottom {
+  0% {
+    opacity: 0.96;
+    transform: translate3d(4%, -155px, 0) scale(1.26) rotate(-24deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(-24deg);
+  }
+}
+
+@keyframes wingPartLeft {
+  0% {
+    opacity: 0.95;
+    transform: translate3d(135px, 0, 0) scale(1.22) rotate(18deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(18deg);
+  }
+}
+
+@keyframes wingPartRight {
+  0% {
+    opacity: 0.95;
+    transform: translate3d(-135px, 0, 0) scale(1.22) rotate(18deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(18deg);
+  }
+}
+
+@keyframes horizonOrbDrop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 95px, 0) scale(1.32);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes burstFanOpen {
+  0% {
+    opacity: 0.9;
+    transform: translate3d(0, 90px, 0) scale(0.68) rotate(-14deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes frameUnveil {
+  0% {
+    clip-path: inset(44% 38% 44% 38% round 28px);
+    opacity: 0.3;
+  }
+  100% {
+    clip-path: inset(0% 0% 0% 0% round 20px);
+    opacity: 1;
+  }
+}
+
+@keyframes seamFlash {
+  0% {
+    opacity: 0.85;
+    transform: scaleX(0.2) scaleY(1.6);
+  }
+  45% {
+    opacity: 0.55;
+    transform: scaleX(1.1) scaleY(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1.35) scaleY(0.2);
+  }
+}
+
+@keyframes slideInUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes emblemPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes barGrowX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes numberReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.prism-gate-top {
+  animation: prismGateTop 0.82s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.prism-gate-bottom {
+  animation: prismGateBottom 0.82s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wing-part-left {
+  animation: wingPartLeft 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wing-part-right {
+  animation: wingPartRight 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.horizon-orb-open {
+  animation: horizonOrbDrop 0.84s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.burst-fan-open {
+  animation: burstFanOpen 0.82s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.frame-unveil {
+  animation: frameUnveil 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.seam-flash {
+  animation: seamFlash 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.emblem-pop {
+  animation: emblemPop 0.66s cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.animate-story-in {
+  animation: slideInUp 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.story-stagger-1 {
+  animation: slideInUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+}
+.story-stagger-2 {
+  animation: slideInUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) 230ms both;
+}
+.story-stagger-3 {
+  animation: slideInUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) 310ms both;
+}
+.story-stagger-4 {
+  animation: slideInUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) 390ms both;
+}
+.story-stagger-5 {
+  animation: slideInUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) 460ms both;
+}
+
+.animate-bar-grow {
+  transform-origin: left center;
+  animation: barGrowX 0.72s cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+}
+
+.animate-num-pop {
+  animation: numberReveal 0.52s cubic-bezier(0.22, 1, 0.36, 1) 190ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prism-gate-top,
+  .prism-gate-bottom,
+  .wing-part-left,
+  .wing-part-right,
+  .horizon-orb-open,
+  .burst-fan-open,
+  .frame-unveil,
+  .seam-flash,
+  .emblem-pop,
+  .story-stagger-1,
+  .story-stagger-2,
+  .story-stagger-3,
+  .story-stagger-4,
+  .story-stagger-5,
+  .animate-num-pop,
+  .animate-bar-grow {
+    animation: none !important;
+  }
+}
