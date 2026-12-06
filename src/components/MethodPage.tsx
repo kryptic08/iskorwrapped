@@ -19,7 +19,7 @@ import {
   formatPesoCompact,
 } from '../config';
 import { FOLK_TRACK_INFO } from '../utils/regionalFolkAudio';
-import { SiteNav, type AppRoute } from './SiteNav';
+import { SiteNav, CreatorCredit, type AppRoute } from './SiteNav';
 
 interface MethodPageProps {
   dataset: PlacesDataset | null;
@@ -770,9 +770,12 @@ export const MethodPage: React.FC<MethodPageProps> = ({
 
       <footer className="border-t border-[#f2f0ea]/[0.08] bg-[#090c13]">
         <div className="max-w-[1040px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#8e97ab]">
-          <span>
-            {BRAND.name} · {BRAND.domain}
-          </span>
+          <div className="space-y-1">
+            <div>
+              {BRAND.name} · {BRAND.domain}
+            </div>
+            <CreatorCredit />
+          </div>
           <a
             href="/privacy"
             onClick={(e) => {

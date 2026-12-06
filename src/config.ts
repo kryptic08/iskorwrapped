@@ -6,6 +6,8 @@ export const BRAND = {
   year: '2026',
   tagline: 'A place score, wrapped.',
   correctionsRepoUrl: 'https://github.com/kryptic08/iskorwrapped',
+  creatorName: 'Kirby',
+  creatorUrl: 'https://kirbycope.com',
   slideDisclaimer:
     'LGU COA audits · National DPWH works · PSA & DOLE context · Not a verdict',
   disclaimer:

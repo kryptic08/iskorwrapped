@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { PlacesDataset } from '../types';
 import { BRAND } from '../config';
-import { SiteNav, type AppRoute } from './SiteNav';
+import { SiteNav, CreatorCredit, type AppRoute } from './SiteNav';
 
 interface PrivacyTransparencyPageProps {
   dataset: PlacesDataset | null;
@@ -305,7 +305,10 @@ export const PrivacyTransparencyPage: React.FC<
 
       <footer className="border-t border-[#f2f0ea]/[0.08] bg-[#090c13]">
         <div className="max-w-[1040px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#8e97ab]">
-          <span>{BRAND.name} · Public records, made easier to read</span>
+          <div className="space-y-1">
+            <div>{BRAND.name} · Public records, made easier to read</div>
+            <CreatorCredit />
+          </div>
           <a
             href="/method"
             onClick={(e) => {

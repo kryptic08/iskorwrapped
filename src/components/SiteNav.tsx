@@ -169,3 +169,20 @@ export const SiteNav: React.FC<SiteNavProps> = ({
     </header>
   );
 };
+
+export const CreatorCredit: React.FC<{ className?: string }> = ({
+  className = '',
+}) => (
+  <p className={`text-[11px] text-[#8e97ab]/85 ${className}`}>
+    Made by{' '}
+    <a
+      href={BRAND.creatorUrl}
+      target="_blank"
+      rel="noreferrer"
+      className="text-[#cfd5e2] hover:text-[#fcd116] underline underline-offset-2 transition-colors"
+    >
+      {BRAND.creatorName}
+    </a>{' '}
+    — of the people, by the people, for the people.
+  </p>
+);

@@ -36,7 +36,7 @@ import {
   formatPesoCompact,
 } from '../config';
 import { HeatwaveStage, WeighingScaleLogo } from './ThermalVisuals';
-import { SiteNav, type AppRoute } from './SiteNav';
+import { SiteNav, CreatorCredit, type AppRoute } from './SiteNav';
 import { AnimatePresence, motion } from 'motion/react';
 import RotatingText, { type RotatingTextRef } from './RotatingText';
 
@@ -2446,11 +2446,14 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
       {/* QUIET EDITORIAL FOOTER */}
       <footer className="border-t border-[#f2f0ea]/[0.08] bg-[#090c13]">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#8e97ab]">
-          <div>
-            Official public records: Commission on Audit reports (CY 2017–2025) ·
-            DPWH public projects (
-            {dataset.summary.dpwhContractsAnalyzed.toLocaleString()} contracts,
-            2022–2025) · 2024 Philippine Census &amp; Regional Wage Boards · Snapshot {dataset.generatedAt.slice(0, 10)}
+          <div className="space-y-1.5">
+            <div>
+              Official public records: Commission on Audit reports (CY 2017–2025) ·
+              DPWH public projects (
+              {dataset.summary.dpwhContractsAnalyzed.toLocaleString()} contracts,
+              2022–2025) · 2024 Philippine Census &amp; Regional Wage Boards · Snapshot {dataset.generatedAt.slice(0, 10)}
+            </div>
+            <CreatorCredit />
           </div>
           <div className="flex items-center gap-5 shrink-0">
             <a
