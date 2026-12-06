@@ -2,7 +2,7 @@
 
 **Place score, wrapped.** — An independent, non-partisan Philippine civic-data ledger that organizes publicly published **Commission on Audit (COA)** reports, **DPWH** public works records, **Philippine Statistics Authority (PSA)** surveys, and **DOLE-NWPC** regional wage orders across **1,746 Philippine places** (national, island groups, 18 regions, 82 provinces, 149 cities, and 1,491 municipalities).
 
-![IskorWrapped? Civic Ledger Snapshot](public/og-image.png)
+![IskorWrapped? Civic Ledger Snapshot](public/og-image.jpg)
 
 > **Live site:** [iskorwrapped.site](https://iskorwrapped.site) · **Methodology:** `/method` · **Privacy & Transparency Charter:** `/privacy`
 
@@ -124,7 +124,7 @@ python scripts/generate_og_image.py
 │   │   ├── index.json         # Search index, national record, provenance & timeframes
 │   │   ├── qa_report.json     # Automated data QA gate output
 │   │   └── shards/*.json      # 19 regional/top-level place shards
-│   ├── og-image.png           # 1200×630 editorial OpenGraph snapshot
+│   ├── og-image.jpg           # 1200×675 OpenGraph social preview image
 │   ├── favicon.svg            # Weighing scale brand mark
 │   ├── robots.txt
 │   ├── sitemap.xml
