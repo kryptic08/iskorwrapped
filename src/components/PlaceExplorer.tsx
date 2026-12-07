@@ -853,7 +853,11 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
                   </div>
 
                   <div className="w-full rounded-xl bg-[#fcd116] px-3.5 py-2.5 flex items-center justify-between text-[#080b14] text-xs font-semibold">
-                    <span>Open 6-slide Wrapped</span>
+                    <span>
+                      {currentPlace.level === 'national'
+                        ? 'Open 9-slide PH Wrapped'
+                        : 'Open 6-slide Wrapped'}
+                    </span>
                     <ArrowRight
                       className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
                       strokeWidth={1.75}

@@ -34,6 +34,11 @@ import {
   formatNumberCompact,
   formatPesoCompact,
 } from '../config';
+import {
+  PH_2026_CULTURE_ROWS,
+  PH_2026_META,
+  type Ph2026CultureRow,
+} from '../data/ph2026YearInReview';
 import type { HeatwaveShape } from './Heatwave';
 import {
   HeatwaveStage,
@@ -55,7 +60,8 @@ interface PlaceStoryViewerProps {
   onClose: () => void;
 }
 
-const TOTAL_SLIDES = 6;
+const LOCAL_TOTAL_SLIDES = 6;
+const NATIONAL_TOTAL_SLIDES = 9;
 const SLIDE_DURATION_MS = 9200;
 
 const SLIDE_HEATWAVE_CONFIG: Array<{
@@ -68,8 +74,24 @@ const SLIDE_HEATWAVE_CONFIG: Array<{
   { shape: 'radial', source: 'center', opacity: 0.7 },
   { shape: 'radial', source: 'bottom', opacity: 0.28 },
   { shape: 'radial', source: 'top', opacity: 0.62 },
+  { shape: 'scale', source: 'top', opacity: 0.46 },
+  { shape: 'question', source: 'bottom', opacity: 0.58 },
+  { shape: 'radial', source: 'center', opacity: 0.62 },
   { shape: 'scale', source: 'top', opacity: 0.55 },
 ];
+
+function cultureToneHex(tone: Ph2026CultureRow['tone']): string {
+  switch (tone) {
+    case 'green':
+      return '#4cc38a';
+    case 'blue':
+      return '#7aa8ff';
+    case 'white':
+      return '#ffffff';
+    default:
+      return '#fcd116';
+  }
+}
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -335,19 +357,32 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     }
   };
 
+  const isNational = place.level === 'national';
+  const totalSlides = isNational ? NATIONAL_TOTAL_SLIDES : LOCAL_TOTAL_SLIDES;
+  const safeSlide = Math.min(slide, totalSlides - 1);
+  const summarySlideIndex = totalSlides - 1;
+  const isSummarySlide = safeSlide === summarySlideIndex;
+  const isNationalYearReviewSlide = isNational && safeSlide >= 5 && safeSlide <= 7;
+
+  useEffect(() => {
+    progressRef.current = 0;
+    setProgress(0);
+    setSlide(0);
+  }, [place.id]);
+
   const effectivelyPaused =
-    paused || shareOpen || Boolean(pngPreviewUrl) || slide === TOTAL_SLIDES - 1;
+    paused || shareOpen || Boolean(pngPreviewUrl) || isSummarySlide;
 
   const goNext = useCallback(() => {
     setSlide((prev) => {
-      if (prev < TOTAL_SLIDES - 1) {
+      if (prev < totalSlides - 1) {
         progressRef.current = 0;
         setProgress(0);
         return prev + 1;
       }
       return prev;
     });
-  }, []);
+  }, [totalSlides]);
 
   const goPrev = useCallback(() => {
     setSlide((prev) => {
@@ -373,7 +408,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
       if (progressRef.current >= 1) {
         progressRef.current = 0;
         setProgress(0);
-        setSlide((prev) => (prev < TOTAL_SLIDES - 1 ? prev + 1 : prev));
+        setSlide((prev) => (prev < totalSlides - 1 ? prev + 1 : prev));
         return;
       }
       setProgress(progressRef.current);
@@ -381,7 +416,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [slide, effectivelyPaused]);
+  }, [safeSlide, effectivelyPaused, totalSlides]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -399,7 +434,6 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [goNext, goPrev, onClose, shareOpen]);
 
-  const isNational = place.level === 'national';
   const { infra, dpwh, coa, wrappedRecap } = place;
   const coaCombined = coa.flaggedPhp;
   const eq = computeCivicEquivalents(place.totalFlaggedAndStalledPhp);
@@ -424,7 +458,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const healthAndWaterBuilt = infra.healthBuilt + infra.waterBuilt;
 
   // Animated count-ups triggered on every place or slide change
-  const animKey = `${place.id}-${slide}`;
+  const animKey = `${place.id}-${safeSlide}`;
   const animTotalRisk = useCountUp(place.totalFlaggedAndStalledPhp, animKey, 700);
   const animCompleted = useCountUp(dpwh.completedCount, animKey, 660);
   const animStalledCount = useCountUp(dpwh.stalledCount, animKey, 660);
@@ -445,17 +479,20 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
       isNational
         ? [
             '1. Philippines overview',
-            '2. Built vs. stuck at 0%',
+            '2. Built vs. 0% (Jan 2026)',
             '3. Top performing cities',
-            '4. Biggest unresolved totals',
-            '5. What that could have been used for',
-            '6. Nationwide Wrapped poster',
+            '4. Highest flags & 0%',
+            '5. Everyday scale',
+            '6. 2026 Courts & Budget',
+            '7. 2026 Economy & Nature',
+            '8. 2026 Sports & Culture',
+            '9. Nationwide Wrapped poster',
           ]
         : [
             '1. Place overview',
-            '2. Built vs. stuck at 0%',
+            '2. Built vs. 0% (Jan 2026)',
             '3. The paper trail',
-            '4. What that could have been used for',
+            '4. Everyday scale',
             '5. Meet your place twin',
             '6. Shareable Wrapped poster',
           ],
@@ -601,7 +638,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     }
   };
 
-  const heatwaveCfg = SLIDE_HEATWAVE_CONFIG[slide] ?? SLIDE_HEATWAVE_CONFIG[0];
+  const heatwaveCfg = isSummarySlide
+    ? SLIDE_HEATWAVE_CONFIG[SLIDE_HEATWAVE_CONFIG.length - 1]
+    : SLIDE_HEATWAVE_CONFIG[safeSlide] ?? SLIDE_HEATWAVE_CONFIG[0];
 
   const coverTitleClass =
     place.name.length > 22
@@ -623,7 +662,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
       <button
         type="button"
         onClick={goPrev}
-        disabled={slide === 0}
+        disabled={safeSlide === 0}
         aria-label="Previous slide"
         className="hidden md:flex items-center justify-center w-10 h-10 rounded-lg bg-[#131824] hover:bg-[#1a2030] disabled:opacity-20 text-[#f2f0ea] border border-[#f2f0ea]/[0.12] z-20 transition-colors cursor-pointer shrink-0"
       >
@@ -642,17 +681,17 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           color: activePalette.ink,
         }}
       >
-        {/* BACKDROP: UNIFIED HEATWAVE SHADER ACROSS ALL SLIDES + POSTER GRAIN & CONTOUR ARCS ON SLIDE 5 */}
+        {/* BACKDROP: UNIFIED HEATWAVE SHADER ACROSS ALL SLIDES + POSTER GRAIN & CONTOUR ARCS ON FINAL SLIDE */}
         <HeatwaveStage
           palette={activePalette}
           variant="story"
           shape={heatwaveCfg.shape}
           source={heatwaveCfg.source}
-          opacity={slide === TOTAL_SLIDES - 1 ? 0.52 : heatwaveCfg.opacity}
+          opacity={isSummarySlide ? 0.52 : heatwaveCfg.opacity}
         />
-        {slide < TOTAL_SLIDES - 1 ? (
+        {!isSummarySlide ? (
           <SlideOpeningStage
-            slide={slide}
+            slide={safeSlide % 5}
             palette={activePalette}
             triggerKey={animKey}
           />
@@ -727,19 +766,19 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           </>
         )}
 
-        {/* TOP STORY PROGRESS BARS + HEADER (Hidden during Slide 5 PNG export so poster starts clean) */}
+        {/* TOP STORY PROGRESS BARS + HEADER (Hidden during Summary Poster PNG export so poster starts clean) */}
         <div
           className={`relative z-30 px-3.5 sm:px-4 pt-[max(0.625rem,env(safe-area-inset-top))] sm:pt-3 pb-1 shrink-0 ${
-            slide === TOTAL_SLIDES - 1 && captureReferences ? 'hidden' : ''
+            isSummarySlide && captureReferences ? 'hidden' : ''
           }`}
         >
           <div className="flex gap-1 mb-2">
-            {Array.from({ length: TOTAL_SLIDES }).map((_, idx) => {
+            {Array.from({ length: totalSlides }).map((_, idx) => {
               const fill =
-                idx < slide
+                idx < safeSlide
                   ? 100
-                  : idx === slide
-                  ? slide === TOTAL_SLIDES - 1
+                  : idx === safeSlide
+                  ? isSummarySlide
                     ? 100
                     : Math.min(100, progress * 100)
                   : 0;
@@ -812,7 +851,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                   <VolumeX className="w-3 h-3" strokeWidth={1.75} />
                 )}
               </button>
-              {slide < TOTAL_SLIDES - 1 && (
+              {!isSummarySlide && (
                 <button
                   type="button"
                   onClick={() => setPaused((p) => !p)}
@@ -856,7 +895,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
         {/* OPEN ZERO-SCROLL STORY STAGE */}
         <div className="relative z-20 flex-1 min-h-0 flex flex-col overflow-hidden">
           {/* Dedicated left/right edge navigation strips so edge taps never accidentally click interactive slide items */}
-          {slide > 0 && !captureReferences && (
+          {safeSlide > 0 && !captureReferences && (
             <button
               type="button"
               data-interactive="true"
@@ -868,7 +907,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               className="absolute inset-y-0 left-0 w-[14%] z-30 bg-transparent cursor-pointer focus:outline-none"
             />
           )}
-          {slide < TOTAL_SLIDES - 1 && !captureReferences && (
+          {!isSummarySlide && !captureReferences && (
             <button
               type="button"
               data-interactive="true"
@@ -883,7 +922,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {/* ================================================================= */}
           {/* SLIDE 0: COVER — CIRCULAR EMBLEM + OPEN 2×2 BIG STATS (IMAGE 1.2) */}
           {/* ================================================================= */}
-          {slide === 0 && (
+          {safeSlide === 0 && (
             <div
               key={`s0-${place.id}`}
               className="flex-1 min-h-0 px-4 sm:px-6 py-2 sm:py-4 flex flex-col items-center justify-center text-center"
@@ -1048,7 +1087,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {/* ================================================================= */}
           {/* SLIDE 1: STEPPED OPENING SHAPES + 2 STACKED STATEMENTS (IMG 3+2.1)*/}
           {/* ================================================================= */}
-          {slide === 1 && (
+          {safeSlide === 1 && (
             <div
               key={`s1-${place.id}`}
               className="flex-1 min-h-0 px-4 sm:px-7 py-3 sm:py-8 flex flex-col items-center justify-center text-center"
@@ -1182,7 +1221,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {/* ================================================================= */}
           {/* SLIDE 2: NATIONWIDE TOP 5 CITIES / BY-PLACE 3 GIANT NUMBERS       */}
           {/* ================================================================= */}
-          {slide === 2 && (
+          {safeSlide === 2 && (
             <div
               key={`s2-${place.id}`}
               className="flex-1 min-h-0 px-7 sm:px-8 py-2 sm:py-4 flex flex-col justify-center"
@@ -1330,7 +1369,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {/* SLIDE 3: THERMAL BORDER FRAME (IMG 2.1)                           */}
           {/* NATIONWIDE: MOST MONEY LEFT HANGING / BY-PLACE: WHAT IT COULD BUY */}
           {/* ================================================================= */}
-          {slide === 3 && (
+          {safeSlide === 3 && (
             <div
               key={`s3-${place.id}`}
               className="flex-1 min-h-0 px-7 sm:px-8 py-2 sm:py-5 flex flex-col justify-center"
@@ -1499,7 +1538,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {/* SLIDE 4: TOP HORIZON GLOBE ARC (IMG 2.4)                          */}
           {/* NATIONWIDE: SCALE BENCHMARK / BY-PLACE: PLACE TWIN REVEAL         */}
           {/* ================================================================= */}
-          {slide === 4 && (
+          {safeSlide === 4 && (
             <div
               key={`s4-${place.id}`}
               className="flex-1 min-h-0 px-4 sm:px-6 pt-[76px] sm:pt-[138px] pb-2 sm:pb-4 flex flex-col items-center justify-center text-center"
@@ -1648,9 +1687,237 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           )}
 
           {/* ================================================================= */}
-          {/* SLIDE 5: SPOTIFY-WRAPPED OPEN DARK EDITORIAL POSTER               */}
+          {/* NATIONAL-ONLY SLIDE 5: 2026 COURTS & ACCOUNTABILITY (OPEN WRAPPED)*/}
           {/* ================================================================= */}
-          {slide === 5 && (
+          {isNational && safeSlide === 5 && (
+            <div
+              key="ph-2026-gov"
+              className="flex-1 min-h-0 px-5 sm:px-7 py-2 sm:py-5 flex flex-col items-center justify-center text-center"
+            >
+              <div className="story-stagger-1 w-full min-w-0">
+                <p className="text-[10.5px] sm:text-[11px] font-mono-num text-[#fcd116]">
+                  2026 · Courts &amp; public funds
+                </p>
+                <div className="bento-cqi min-w-0 w-full my-0.5 sm:my-1">
+                  <FitMetric
+                    text="₱480B+"
+                    variant="heavy"
+                    fill={82}
+                    minPx={30}
+                    maxPx={72}
+                    className="animate-num-pop text-[#ff7a86]"
+                  />
+                </div>
+                <p className="text-xs sm:text-base font-semibold text-white leading-snug text-balance">
+                  in congressional budget hikes voided by the Supreme Court
+                </p>
+                <p className="mt-0.5 text-[10px] sm:text-[11px] font-mono-num text-white/70">
+                  SC En Banc G.R. No. 271059 · 2024–2026 GAAs (Oct 7)
+                </p>
+              </div>
+
+              <div className="story-stagger-2 w-4/5 border-t border-dotted border-white/25 my-2.5 sm:my-4" />
+
+              <div className="story-stagger-2 w-full min-w-0">
+                <div className="bento-cqi min-w-0 w-full mb-0.5 sm:mb-1">
+                  <FitMetric
+                    text="39 YRS"
+                    variant="heavy"
+                    fill={76}
+                    minPx={28}
+                    maxPx={64}
+                    className="animate-num-pop text-[#fcd116]"
+                  />
+                </div>
+                <p className="text-xs sm:text-base font-semibold text-white leading-snug text-balance">
+                  of anti-dynasty inaction ruled grave abuse of discretion
+                </p>
+                <p className="mt-0.5 text-[10px] sm:text-[11px] font-mono-num text-white/70">
+                  Unanimous SC En Banc G.R. No. 263934 (Aug 26)
+                </p>
+              </div>
+
+              <div className="story-stagger-3 w-4/5 border-t border-dotted border-white/25 my-2.5 sm:my-4" />
+
+              <div className="story-stagger-3 w-full grid grid-cols-2 gap-4">
+                <div className="flex flex-col items-center min-w-0">
+                  <span className="font-display text-2xl sm:text-4xl leading-none text-white">
+                    50
+                  </span>
+                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                    COA flood fraud audits
+                  </span>
+                </div>
+                <div className="flex flex-col items-center min-w-0">
+                  <span className="font-display text-2xl sm:text-4xl leading-none text-[#fcd116]">
+                    79–80
+                  </span>
+                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                    pending court cases
+                  </span>
+                </div>
+              </div>
+
+              <p className="story-stagger-4 mt-2 text-[9.5px] sm:text-[10.5px] font-mono-num text-white/60 text-balance">
+                FY 2026 budget ₱6.793T (RA 12314) · SC G.R. No. 254680 (independent Ombudsman probes)
+              </p>
+            </div>
+          )}
+
+          {/* ================================================================= */}
+          {/* NATIONAL-ONLY SLIDE 6: 2026 ECONOMY & NATURE (OPEN 2×2 WRAPPED)   */}
+          {/* ================================================================= */}
+          {isNational && safeSlide === 6 && (
+            <div
+              key="ph-2026-econ"
+              className="flex-1 min-h-0 px-4 sm:px-6 py-2 sm:py-4 flex flex-col items-center justify-center text-center"
+            >
+              <div className="story-stagger-1 max-w-full">
+                <p className="text-[10.5px] sm:text-[11px] font-mono-num text-[#fcd116]">
+                  2026 · What households felt
+                </p>
+                <h3 className="font-display text-2xl sm:text-[34px] leading-[0.98] text-white mt-0.5 sm:mt-1">
+                  Prices, wages &amp; storms
+                </h3>
+                <p className="mt-1 text-[10.5px] sm:text-xs text-white/75 max-w-[300px] mx-auto leading-snug">
+                  EO 110 Energy Emergency (Mar 24) · Peso crossed ₱60 → ~₱64/$1
+                </p>
+              </div>
+
+              <div className="story-stagger-2 w-full border-t border-dotted border-white/20 my-2.5 sm:my-4" />
+
+              <div className="story-stagger-2 w-full grid grid-cols-2 gap-x-3 sm:gap-x-5 gap-y-3 sm:gap-y-5">
+                <div className="bento-cqi min-w-0 w-full flex flex-col items-center">
+                  <FitMetric
+                    text="7.4%"
+                    variant="heavy"
+                    fill={80}
+                    minPx={24}
+                    maxPx={56}
+                    className="animate-num-pop text-[#ff7a86]"
+                  />
+                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                    Nov inflation (7.8% Oct)
+                  </span>
+                </div>
+
+                <div className="bento-cqi min-w-0 w-full flex flex-col items-center">
+                  <FitMetric
+                    text="₱755"
+                    variant="heavy"
+                    fill={82}
+                    minPx={24}
+                    maxPx={56}
+                    className="animate-num-pop text-[#4cc38a]"
+                  />
+                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                    NCR wage (+₱60 Sep)
+                  </span>
+                </div>
+
+                <div className="bento-cqi min-w-0 w-full flex flex-col items-center">
+                  <FitMetric
+                    text="2.1%"
+                    variant="heavy"
+                    fill={78}
+                    minPx={24}
+                    maxPx={56}
+                    className="text-[#7aa8ff]"
+                  />
+                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                    Q3 GDP · BSP at 5.50%
+                  </span>
+                </div>
+
+                <div className="bento-cqi min-w-0 w-full flex flex-col items-center">
+                  <FitMetric
+                    text="M7.8"
+                    variant="heavy"
+                    fill={80}
+                    minPx={24}
+                    maxPx={56}
+                    className="text-[#fcd116]"
+                  />
+                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                    Sarangani quake (106 lives)
+                  </span>
+                </div>
+              </div>
+
+              <div className="story-stagger-3 w-full border-t border-dotted border-white/20 my-2.5 sm:my-4" />
+
+              <p className="story-stagger-4 text-[10px] sm:text-[11px] font-mono-num text-white/75 text-balance leading-snug max-w-[320px]">
+                Mayon Alert Level 3 (May 2) · Super Typhoon Inday &amp; Typhoon Kiyapo (Jul) · Aug Habagat floods
+              </p>
+            </div>
+          )}
+
+          {/* ================================================================= */}
+          {/* NATIONAL-ONLY SLIDE 7: 2026 SPORTS & CULTURE (OPEN TOP-5 WRAPPED) */}
+          {/* ================================================================= */}
+          {isNational && safeSlide === 7 && (
+            <div
+              key="ph-2026-culture"
+              className="flex-1 min-h-0 px-6 sm:px-8 py-2 sm:py-4 flex flex-col justify-center"
+            >
+              <div className="w-full flex flex-col min-w-0">
+                <div className="story-stagger-1 text-center mb-2.5 sm:mb-4">
+                  <p className="text-[10.5px] sm:text-[11px] font-mono-num text-[#4cc38a]">
+                    2026 · Sports, culture &amp; Pinoy pride
+                  </p>
+                  <h3 className="font-display text-2xl sm:text-[34px] leading-[0.98] text-white mt-0.5 sm:mt-1">
+                    Moments that united PH
+                  </h3>
+                  <p className="text-[10.5px] sm:text-[11px] text-white/70 mt-0.5 sm:mt-1">
+                    Verified global wins, stages &amp; milestones (Jan–Dec 2026)
+                  </p>
+                </div>
+
+                <div className="story-stagger-2 w-full divide-y divide-dotted divide-white/20 border-y border-dotted border-white/20">
+                  {PH_2026_CULTURE_ROWS.map((row, idx) => (
+                    <div
+                      key={row.id}
+                      className="w-full py-2 sm:py-3 px-0.5 flex items-center justify-between gap-2.5 sm:gap-3 text-left"
+                    >
+                      <div className="flex items-baseline gap-2.5 sm:gap-3 min-w-0 flex-1">
+                        <span
+                          className="font-display text-xl sm:text-2xl leading-none w-4 sm:w-5 shrink-0"
+                          style={{ color: cultureToneHex(row.tone) }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-heading font-bold text-xs sm:text-base text-white leading-tight truncate">
+                            {row.title}
+                          </div>
+                          <div className="text-[10px] sm:text-[11px] text-white/65 leading-tight mt-0.5 truncate">
+                            {row.sub}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <div
+                          className="font-display text-base sm:text-xl leading-none"
+                          style={{ color: cultureToneHex(row.tone) }}
+                        >
+                          {row.badge}
+                        </div>
+                        <div className="text-[9px] sm:text-[10px] font-mono-num text-white/60 mt-0.5">
+                          {row.badgeSub}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================= */}
+          {/* FINAL SLIDE: SPOTIFY-WRAPPED OPEN DARK EDITORIAL POSTER           */}
+          {/* ================================================================= */}
+          {isSummarySlide && (
             <div
               key={`s5-${place.id}`}
               data-poster-scroll="true"
@@ -2282,7 +2549,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               </div>
             </div>
           </div>
-        ) : slide === TOTAL_SLIDES - 1 ? (
+        ) : isSummarySlide ? (
           /* PINNED MOBILE COLORWAY & EXPORT DOCK (always reachable in short social in-app browsers) */
           <div
             data-interactive="true"
@@ -2352,6 +2619,16 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 <span>Share</span>
               </button>
             </div>
+          </div>
+        ) : isNationalYearReviewSlide ? (
+          /* PLAIN-ENGLISH VERIFIED 2026 YEAR-IN-REVIEW FOOTER (National Slides 6–8) */
+          <div className="relative z-20 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-0.5 text-center shrink-0 space-y-0.5">
+            <p className="text-[8.5px] sm:text-[9.5px] font-mono-num leading-[1.28] text-white/75 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              {PH_2026_META.disclaimer}
+            </p>
+            <p className="text-[8px] sm:text-[9px] font-mono-num leading-[1.25] text-white/55 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              Zero individual accusations · Full citations at {BRAND.domain}/method
+            </p>
           </div>
         ) : (
           /* QUIET PLAIN-ENGLISH SNAPSHOT CUTOFF & FAIRNESS NOTE (Slides 0–4) */
@@ -2485,7 +2762,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
       <button
         type="button"
         onClick={goNext}
-        disabled={slide === TOTAL_SLIDES - 1}
+        disabled={isSummarySlide}
         aria-label="Next slide"
         className="hidden md:flex items-center justify-center w-10 h-10 rounded-lg bg-[#131824] hover:bg-[#1a2030] disabled:opacity-20 text-[#f2f0ea] border border-[#f2f0ea]/[0.12] z-20 transition-colors cursor-pointer shrink-0"
       >
@@ -2502,11 +2779,11 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
             {place.name}
           </div>
           <div className="text-[11px] font-mono-num text-[#8e97ab]">
-            Slide {slide + 1} of {TOTAL_SLIDES} · {peerRankText}
+            Slide {safeSlide + 1} of {totalSlides} · {peerRankText}
           </div>
         </div>
 
-        {/* 6-Slide Quick-Jump List */}
+        {/* Slide Quick-Jump List */}
         <div className="space-y-1">
           {railLabels.map((label, idx) => (
             <button
@@ -2518,7 +2795,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 setSlide(idx);
               }}
               className={`w-full h-8 px-2.5 rounded-lg text-left text-xs transition-colors cursor-pointer ${
-                slide === idx
+                safeSlide === idx
                   ? 'bg-[#1a2030] text-[#fcd116] font-medium'
                   : 'text-[#9ea6b8] hover:text-[#f2f0ea] hover:bg-[#131824]'
               }`}

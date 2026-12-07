@@ -19,6 +19,10 @@ import {
   formatPesoCompact,
 } from '../config';
 import { FOLK_TRACK_INFO } from '../utils/regionalFolkAudio';
+import {
+  PH_2026_META,
+  PH_2026_METHOD_SOURCES,
+} from '../data/ph2026YearInReview';
 import { SiteNav, CreatorCredit, type AppRoute } from './SiteNav';
 
 interface MethodPageProps {
@@ -769,6 +773,48 @@ export const MethodPage: React.FC<MethodPageProps> = ({
                     <span>Wikimedia Commons</span>
                     <ArrowUpRight className="w-3 h-3" strokeWidth={1.5} />
                   </a>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 8. Philippines-Only 2026 Year-in-Review Sources */}
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <CalendarClock className="w-4 h-4 text-[#fcd116]" strokeWidth={1.5} />
+            <h2 className="font-heading font-semibold text-xl text-[#f2f0ea]">
+              8. Philippines 2026 Year-in-Review citations (National story only)
+            </h2>
+          </div>
+
+          <div className="rounded-xl bg-[#111520] border border-[#f2f0ea]/[0.08] p-5 text-xs text-[#9ea6b8] leading-relaxed space-y-3">
+            <p>
+              The nationwide <strong className="text-[#f2f0ea]">Philippines</strong>{' '}
+              Wrapped includes three additional 2026 Year-in-Review slides covering{' '}
+              <span className="font-mono-num text-[#f2f0ea]">
+                {PH_2026_META.coverageWindow}
+              </span>{' '}
+              (verified as of{' '}
+              <span className="font-mono-num text-[#f2f0ea]">
+                {PH_2026_META.verifiedAsOf}
+              </span>
+              ). These slides appear only on the national overview and are not
+              attributed to any city, municipality, or province. All governance
+              entries cite strictly institutional court decisions, laws, and
+              docket totals—with zero personal names and no imputation of guilt
+              on pending cases.
+            </p>
+            <div className="divide-y divide-[#f2f0ea]/[0.08] border-t border-[#f2f0ea]/[0.08]">
+              {PH_2026_METHOD_SOURCES.map((row) => (
+                <div key={row.category} className="py-2.5 space-y-1">
+                  <div className="text-[#f2f0ea] font-medium">
+                    {row.category}
+                  </div>
+                  <p className="text-[#9ea6b8]">{row.items}</p>
+                  <div className="text-[11px] font-mono-num text-[#8e97ab]">
+                    Primary sources: {row.publishers}
+                  </div>
                 </div>
               ))}
             </div>
