@@ -842,12 +842,13 @@ const Heatwave: React.FC<HeatwaveProps> = ({
 
     const locate = (event: PointerEvent) => {
       const rect = container.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
+      const rawX = event.clientX - rect.left;
+      const rawY = event.clientY - rect.top;
+      const inside = rawX >= 0 && rawY >= 0 && rawX <= rect.width && rawY <= rect.height;
       return {
-        x,
-        y,
-        inside: x >= 0 && y >= 0 && x <= rect.width && y <= rect.height,
+        x: rect.width > 0 ? (rawX / rect.width) * state.width : 0,
+        y: rect.height > 0 ? (rawY / rect.height) * state.height : 0,
+        inside,
       };
     };
 

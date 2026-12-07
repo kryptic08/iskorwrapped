@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Building2,
+  Camera,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -63,6 +64,38 @@ interface PlaceStoryViewerProps {
 const LOCAL_TOTAL_SLIDES = 6;
 const NATIONAL_TOTAL_SLIDES = 9;
 const SLIDE_DURATION_MS = 9200;
+const POSTER_WIDTH = 450;
+const POSTER_HEIGHT = 800;
+
+async function copyTextSafe(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand copy fallback for restricted in-app WebViews
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '-9999px';
+  textarea.style.left = '-9999px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  try {
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
 
 const SLIDE_HEATWAVE_CONFIG: Array<{
   shape: HeatwaveShape;
@@ -244,6 +277,16 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const [shareOpen, setShareOpen] = useState(false);
   const [pngPreviewUrl, setPngPreviewUrl] = useState<string | null>(null);
   const [screenshotCleanMode, setScreenshotCleanMode] = useState(false);
+  const [cleanHintVisible, setCleanHintVisible] = useState(false);
+  const [posterScale, setPosterScale] = useState(1);
+  const [preparedPng, setPreparedPng] = useState<{
+    key: string;
+    blob: Blob;
+    file: File;
+    dataUrl: string;
+  } | null>(null);
+  const [preparingPng, setPreparingPng] = useState(false);
+  const [pngPrepFailed, setPngPrepFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -254,7 +297,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const touchStartY = useRef<number | null>(null);
   const lastTickRef = useRef<number>(performance.now());
   const progressRef = useRef<number>(0);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   const storyFrameRef = useRef<HTMLDivElement>(null);
+  const cleanHintTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (document.activeElement instanceof HTMLElement) {
@@ -325,6 +371,14 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   }, [pngPreviewUrl]);
 
   useEffect(() => {
+    return () => {
+      if (cleanHintTimerRef.current !== null) {
+        window.clearTimeout(cleanHintTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const onVisChange = () => {
       if (document.hidden && audioPlayerRef.current) {
         audioPlayerRef.current.stop();
@@ -373,7 +427,42 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   }, [place.id]);
 
   const effectivelyPaused =
-    paused || shareOpen || Boolean(pngPreviewUrl) || isSummarySlide;
+    paused || shareOpen || screenshotCleanMode || Boolean(pngPreviewUrl) || isSummarySlide;
+
+  useEffect(() => {
+    const overlay = overlayRef.current;
+    if (!overlay || typeof ResizeObserver === 'undefined') return undefined;
+
+    const computeScale = () => {
+      const vw = Math.max(1, overlay.clientWidth);
+      const vh = Math.max(1, overlay.clientHeight);
+      let availW = vw - 16;
+      let availH = vh - 16;
+      if (screenshotCleanMode) {
+        availW = Math.max(200, vw - 12);
+        availH = Math.max(260, vh - 12);
+      } else if (vw >= 1024) {
+        // Reserve horizontal space for desktop prev/next arrows + rail + gaps
+        availW = Math.max(240, vw - 408);
+        availH = Math.max(320, vh - 24);
+      } else {
+        const dockH = dockRef.current ? dockRef.current.offsetHeight : isSummarySlide ? 104 : 0;
+        availW = Math.max(200, vw - 16);
+        availH = Math.max(260, vh - dockH - 16);
+      }
+      const next = Math.max(
+        0.32,
+        Math.min(availW / POSTER_WIDTH, availH / POSTER_HEIGHT, 1.32)
+      );
+      setPosterScale((prev) => (Math.abs(prev - next) < 0.002 ? prev : next));
+    };
+
+    computeScale();
+    const ro = new ResizeObserver(computeScale);
+    ro.observe(overlay);
+    if (dockRef.current) ro.observe(dockRef.current);
+    return () => ro.disconnect();
+  }, [isSummarySlide, screenshotCleanMode]);
 
   const goNext = useCallback(() => {
     setSlide((prev) => {
@@ -423,7 +512,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (shareOpen) setShareOpen(false);
+        if (screenshotCleanMode) setScreenshotCleanMode(false);
+        else if (pngPreviewUrl) setPngPreviewUrl(null);
+        else if (shareOpen) setShareOpen(false);
         else onClose();
       } else if (e.key === 'ArrowRight') goNext();
       else if (e.key === 'ArrowLeft') goPrev();
@@ -434,7 +525,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goNext, goPrev, onClose, shareOpen]);
+  }, [goNext, goPrev, onClose, shareOpen, screenshotCleanMode, pngPreviewUrl]);
 
   const { infra, dpwh, coa, wrappedRecap } = place;
   const coaCombined = coa.flaggedPhp;
@@ -517,36 +608,6 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     ? `Philippines — ${BRAND.name} ${BRAND.year}: ${dpwh.completedCount.toLocaleString()} DPWH works finished (FY 2022–2025, data ended ${dpwhCutoff.short}), ${formatPesoCompact(place.totalFlaggedAndStalledPhp)} in direct LGU COA flags + 0% DPWH budgets (excl. property notes). Public records snapshot, not live status — ${BRAND.domain}`
     : `${place.breadcrumb.join(' › ')} — ${BRAND.name} ${BRAND.year} (${wrappedRecap.personaTitle}): ${dpwh.completedCount.toLocaleString()} DPWH works finished, ${formatPesoCompact(place.totalFlaggedAndStalledPhp)} in direct COA flags + 0% DPWH budgets (COA CY ${coa.latestYear}; DPWH data ended ${dpwhCutoff.short}). Public records snapshot, not live status — ${BRAND.domain}`;
 
-  const captureCurrentSlide = async () => {
-    const frame = storyFrameRef.current;
-    if (!frame) throw new Error('Story frame is not available');
-    const scrollEl = frame.querySelector<HTMLElement>('[data-poster-scroll="true"]');
-    if (scrollEl) scrollEl.scrollTop = 0;
-    setCaptureReferences(true);
-    try {
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-      );
-      if (scrollEl) scrollEl.scrollTop = 0;
-      return await generatePlacePngBlob(frame, {
-        width: 432,
-        height: 768,
-        pixelRatio: 2.5,
-        backgroundColor: activePalette.bg,
-        style: {
-          width: '432px',
-          height: '768px',
-          maxWidth: 'none',
-          maxHeight: 'none',
-          borderRadius: '0px',
-          margin: '0',
-        },
-      });
-    } finally {
-      setCaptureReferences(false);
-    }
-  };
-
   const isInAppWebView =
     typeof navigator !== 'undefined' &&
     /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger|Instagram|Musical_ly|ByteLocale|Line\/|TikTok/i.test(
@@ -558,6 +619,105 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     typeof navigator !== 'undefined' &&
     typeof navigator.share === 'function' &&
     typeof navigator.canShare === 'function';
+  const preparedKey = `${place.id}|${safeSlide}|${activePalette.id}`;
+  const pngFilename = `iskorwrapped-${BRAND.year}-${place.slug}.png`;
+
+  useEffect(() => {
+    setPreparedPng(null);
+    setPngPrepFailed(false);
+    setPreparingPng(false);
+  }, [preparedKey]);
+
+  const captureCurrentSlide = useCallback(async () => {
+    const frame = storyFrameRef.current;
+    if (!frame) throw new Error('Story frame is not available');
+    setCaptureReferences(true);
+    try {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
+      return await generatePlacePngBlob(frame, {
+        width: POSTER_WIDTH,
+        height: POSTER_HEIGHT,
+        pixelRatio: isInAppWebView ? 2 : 2.4,
+        backgroundColor: activePalette.bg,
+        timeoutMs: 12000,
+        style: {
+          transform: 'none',
+          transformOrigin: 'top left',
+          width: `${POSTER_WIDTH}px`,
+          height: `${POSTER_HEIGHT}px`,
+          maxWidth: 'none',
+          maxHeight: 'none',
+          borderRadius: '0px',
+          border: 'none',
+          margin: '0',
+        },
+      });
+    } finally {
+      setCaptureReferences(false);
+    }
+  }, [activePalette.bg, isInAppWebView]);
+
+  // Pre-build the PNG in the background while the Share Modal is open so
+  // sharing a file from inside the modal preserves a fresh synchronous gesture.
+  useEffect(() => {
+    if (!shareOpen || screenshotCleanMode) return undefined;
+    if (preparedPng?.key === preparedKey || preparingPng || pngPrepFailed) return undefined;
+    let cancelled = false;
+    setPreparingPng(true);
+    (async () => {
+      try {
+        const blob = await captureCurrentSlide();
+        if (cancelled) return;
+        const file = new File([blob], pngFilename, { type: 'image/png' });
+        const dataUrl = await blobToDataUrl(blob);
+        if (cancelled) return;
+        setPreparedPng({ key: preparedKey, blob, file, dataUrl });
+      } catch {
+        if (!cancelled) setPngPrepFailed(true);
+      } finally {
+        if (!cancelled) setPreparingPng(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    shareOpen,
+    screenshotCleanMode,
+    isInAppWebView,
+    preparedPng,
+    preparedKey,
+    preparingPng,
+    pngPrepFailed,
+    captureCurrentSlide,
+    pngFilename,
+  ]);
+
+  const triggerBlobDownload = useCallback((blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, []);
+
+  const enterCleanScreenshotMode = useCallback(() => {
+    setShareOpen(false);
+    setPngPreviewUrl(null);
+    setScreenshotCleanMode(true);
+    setCleanHintVisible(true);
+    if (cleanHintTimerRef.current !== null) {
+      window.clearTimeout(cleanHintTimerRef.current);
+    }
+    cleanHintTimerRef.current = window.setTimeout(() => {
+      setCleanHintVisible(false);
+    }, 2200);
+  }, []);
 
   const openInExternalBrowser = async () => {
     if (isAndroid && typeof window !== 'undefined') {
@@ -565,112 +725,135 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
       window.location.href = intentUrl;
       return;
     }
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      showToast('Link copied — tap ··· then Open in Safari/Browser to save PNG');
-    } catch {
+    const ok = await copyTextSafe(shareUrl);
+    if (ok) {
+      showToast('Link copied — tap ··· then Open in Safari/Browser');
+    } else {
       showToast('Tap ··· at the corner and choose Open in Browser');
     }
   };
 
   const handleCopyCaption = async () => {
-    try {
-      await navigator.clipboard.writeText(`${shareCaption}\n${shareUrl}`);
+    const ok = await copyTextSafe(`${shareCaption}\n${shareUrl}`);
+    if (ok) {
       setCopiedCaption(true);
       showToast('Caption & link copied — paste in your post');
       setTimeout(() => setCopiedCaption(false), 2000);
-    } catch {
-      showToast('Could not copy caption');
+    } else {
+      showToast('Could not copy caption — try Clean Poster screenshot');
     }
   };
 
+  const handleCopyLink = async () => {
+    const ok = await copyTextSafe(shareUrl);
+    if (ok) {
+      setCopied(true);
+      showToast('Direct place link copied');
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      showToast('Copy failed — copy URL from address bar');
+    }
+  };
+
+  const handleNativeShareLink = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${place.name} — ${BRAND.name} ${BRAND.year}`,
+          text: shareCaption,
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+    await handleCopyCaption();
+  };
+
   const handleDownloadPng = async () => {
+    const ready = preparedPng?.key === preparedKey ? preparedPng : null;
+    if (isInAppWebView) {
+      if (ready && canShareFiles) {
+        try {
+          if (navigator.canShare({ files: [ready.file] })) {
+            await navigator.share({
+              title: `${place.name} — ${BRAND.name} ${BRAND.year}`,
+              text: shareCaption,
+              files: [ready.file],
+            });
+            return;
+          }
+        } catch (err) {
+          if ((err as Error)?.name === 'AbortError') return;
+        }
+      }
+      setShareOpen(true);
+      return;
+    }
+    if (ready) {
+      triggerBlobDownload(ready.blob, pngFilename);
+      setShareOpen(false);
+      showToast(`Saved ${BRAND.name} PNG poster`);
+      return;
+    }
     if (exporting) return;
     setExporting(true);
     try {
       const blob = await captureCurrentSlide();
-      const filename = `iskorwrapped-${BRAND.year}-${place.slug}.png`;
-      if (isInAppWebView) {
-        if (canShareFiles) {
-          try {
-            const file = new File([blob], filename, { type: 'image/png' });
-            if (navigator.canShare({ files: [file] })) {
-              await navigator.share({
-                title: `${place.name} — ${BRAND.name} ${BRAND.year}`,
-                text: shareCaption,
-                files: [file],
-              });
-              return;
-            }
-          } catch (shareErr) {
-            if ((shareErr as Error)?.name === 'AbortError') return;
-          }
-        }
-        const dataUrl = await blobToDataUrl(blob);
-        setPngPreviewUrl((prev) => {
-          if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
-          return dataUrl;
-        });
-        setScreenshotCleanMode(false);
-        showToast('Ready to screenshot or open in browser');
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      triggerBlobDownload(blob, pngFilename);
+      setShareOpen(false);
       showToast(`Saved ${BRAND.name} PNG poster`);
     } catch (err) {
       console.error(err);
-      showToast('Could not generate PNG — please try again');
+      showToast('Could not generate PNG — try Clean Poster Mode');
     } finally {
       setExporting(false);
     }
   };
 
-  const handleShare = async () => {
-    if (exporting) return;
-    if (typeof navigator !== 'undefined' && navigator.share) {
+  const handleSharePreparedImage = async () => {
+    const ready = preparedPng?.key === preparedKey ? preparedPng : null;
+    if (!ready) {
+      if (isInAppWebView) {
+        enterCleanScreenshotMode();
+      } else {
+        await handleDownloadPng();
+      }
+      return;
+    }
+    if (canShareFiles) {
       try {
-        setExporting(true);
-        const blob = await captureCurrentSlide();
-        const file = new File([blob], `iskorwrapped-${BRAND.year}-${place.slug}.png`, {
-          type: 'image/png',
-        });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        if (navigator.canShare({ files: [ready.file] })) {
           await navigator.share({
             title: `${place.name} — ${BRAND.name} ${BRAND.year}`,
             text: shareCaption,
-            files: [file],
+            files: [ready.file],
           });
-          setExporting(false);
+          setShareOpen(false);
           return;
         }
       } catch (err) {
-        if ((err as Error)?.name === 'AbortError') {
-          setExporting(false);
-          return;
-        }
-      } finally {
-        setExporting(false);
+        if ((err as Error)?.name === 'AbortError') return;
       }
     }
-    setShareOpen(true);
+    if (!isInAppWebView) {
+      triggerBlobDownload(ready.blob, pngFilename);
+      setShareOpen(false);
+      showToast(`Saved ${BRAND.name} PNG poster`);
+      return;
+    }
+    setShareOpen(false);
+    setPngPreviewUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return ready.dataUrl;
+    });
   };
 
-  const handleCopyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      showToast('Direct place link copied');
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      showToast('Copy failed — copy URL from address bar');
-    }
+  // Never block Share behind html-to-image capture; open immediately so in-app
+  // WebViews always respond with reliable 0ms screenshot / link / file share actions.
+  const handleShare = () => {
+    setShareOpen(true);
   };
 
   const handleTapZone = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -703,45 +886,79 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     ? SLIDE_HEATWAVE_CONFIG[SLIDE_HEATWAVE_CONFIG.length - 1]
     : SLIDE_HEATWAVE_CONFIG[safeSlide] ?? SLIDE_HEATWAVE_CONFIG[0];
 
+  const showPosterColophon = captureReferences || screenshotCleanMode;
+
   const coverTitleClass =
     place.name.length > 22
-      ? 'text-[24px] sm:text-[32px]'
+      ? 'text-[32px]'
       : place.name.length > 14
-      ? 'text-[28px] sm:text-[38px]'
-      : 'text-[34px] sm:text-[44px]';
+      ? 'text-[38px]'
+      : 'text-[44px]';
 
   const twinTitleClass =
     (place.placeTwin?.name.length ?? 0) > 20
-      ? 'text-[26px] sm:text-[38px]'
+      ? 'text-[38px]'
       : (place.placeTwin?.name.length ?? 0) > 13
-      ? 'text-[32px] sm:text-[46px]'
-      : 'text-[38px] sm:text-[54px]';
+      ? 'text-[46px]'
+      : 'text-[54px]';
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#06080f]/95 backdrop-blur-sm flex items-center justify-center md:gap-5 p-0 md:p-2.5 overflow-hidden overscroll-none touch-none">
+    <div
+      ref={overlayRef}
+      onClick={screenshotCleanMode ? () => setScreenshotCleanMode(false) : undefined}
+      className={`fixed inset-0 z-50 flex flex-col lg:flex-row items-center justify-center lg:gap-5 overflow-hidden overscroll-none touch-none ${
+        screenshotCleanMode
+          ? 'bg-black p-0 cursor-pointer'
+          : 'bg-[#06080f]/95 backdrop-blur-sm p-0 lg:p-2.5'
+      }`}
+    >
       {/* Desktop Prev Arrow */}
-      <button
-        type="button"
-        onClick={goPrev}
-        disabled={safeSlide === 0}
-        aria-label="Previous slide"
-        className="hidden md:flex items-center justify-center w-10 h-10 rounded-lg bg-[#131824] hover:bg-[#1a2030] disabled:opacity-20 text-[#f2f0ea] border border-[#f2f0ea]/[0.12] z-20 transition-colors cursor-pointer shrink-0"
-      >
-        <ChevronLeft className="w-5 h-5" strokeWidth={1.5} />
-      </button>
+      {!screenshotCleanMode && (
+        <button
+          type="button"
+          onClick={goPrev}
+          disabled={safeSlide === 0}
+          aria-label="Previous slide"
+          className="hidden lg:flex items-center justify-center w-10 h-10 rounded-lg bg-[#131824] hover:bg-[#1a2030] disabled:opacity-20 text-[#f2f0ea] border border-[#f2f0ea]/[0.12] z-20 transition-colors cursor-pointer shrink-0"
+        >
+          <ChevronLeft className="w-5 h-5" strokeWidth={1.5} />
+        </button>
+      )}
 
-      {/* TRUE 9:16 (1080×1920) ZERO-SCROLL OPEN WRAPPED STORY FRAME */}
+      {/* FIXED CANONICAL 9:16 (450×800) POSTER STAGE — PROPORTIONALLY SCALED TO ANY SCREEN */}
       <div
-        ref={storyFrameRef}
-        onClick={handleTapZone}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        className="relative w-full h-full md:w-auto md:h-[calc(100dvh-20px)] md:max-h-[1040px] md:aspect-[9/16] max-w-[100vw] md:rounded-[22px] overflow-hidden overscroll-none touch-none shadow-[0_28px_90px_rgba(0,0,0,0.92)] md:border md:border-white/14 flex flex-col select-none shrink-0"
-        style={{
-          backgroundColor: activePalette.bg,
-          color: activePalette.ink,
-        }}
+        className={`flex items-center justify-center overflow-hidden ${
+          screenshotCleanMode
+            ? 'w-full h-full'
+            : 'flex-1 min-h-0 w-full lg:flex-none lg:w-auto lg:h-full'
+        }`}
       >
+        <div
+          className="relative shrink-0"
+          style={{
+            width: `${Math.round(POSTER_WIDTH * posterScale)}px`,
+            height: `${Math.round(POSTER_HEIGHT * posterScale)}px`,
+          }}
+        >
+          <div
+            ref={storyFrameRef}
+            onClick={screenshotCleanMode ? undefined : handleTapZone}
+            onTouchStart={screenshotCleanMode ? undefined : handleTouchStart}
+            onTouchEnd={screenshotCleanMode ? undefined : handleTouchEnd}
+            className={`relative overflow-hidden overscroll-none touch-none shadow-[0_28px_90px_rgba(0,0,0,0.92)] flex flex-col select-none ${
+              showPosterColophon
+                ? 'rounded-none border-0'
+                : 'rounded-[20px] border border-white/14'
+            }`}
+            style={{
+              width: `${POSTER_WIDTH}px`,
+              height: `${POSTER_HEIGHT}px`,
+              transform: `scale(${posterScale})`,
+              transformOrigin: 'top left',
+              backgroundColor: activePalette.bg,
+              color: activePalette.ink,
+            }}
+          >
         {/* BACKDROP: UNIFIED HEATWAVE SHADER ACROSS ALL SLIDES + POSTER GRAIN & CONTOUR ARCS ON FINAL SLIDE */}
         <HeatwaveStage
           palette={activePalette}
@@ -827,10 +1044,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           </>
         )}
 
-        {/* TOP STORY PROGRESS BARS + HEADER (Hidden during Summary Poster PNG export so poster starts clean) */}
+        {/* TOP STORY PROGRESS BARS + HEADER (Hidden during Summary Poster export & Clean Screenshot Mode) */}
         <div
-          className={`relative z-30 px-3.5 sm:px-4 pt-[max(0.625rem,env(safe-area-inset-top))] sm:pt-3 pb-1 shrink-0 ${
-            isSummarySlide && captureReferences ? 'hidden' : ''
+          className={`relative z-30 px-4 pt-3 pb-1 shrink-0 ${
+            isSummarySlide && showPosterColophon ? 'hidden' : ''
           }`}
         >
           <div className="flex gap-1 mb-2">
@@ -882,13 +1099,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     · {place.name}
                   </span>
                 </div>
-                <span className="hidden sm:block mt-0.5 text-[9.5px] font-mono-num leading-none truncate text-white/65">
+                <span className="mt-0.5 text-[9.5px] font-mono-num leading-none truncate text-white/65">
                   {BRAND.tagline}
                 </span>
               </div>
             </div>
 
-            <div className={`flex items-center gap-1 shrink-0 ${captureReferences ? 'invisible' : ''}`}>
+            <div className={`flex items-center gap-1 shrink-0 ${showPosterColophon ? 'invisible' : ''}`}>
               <button
                 type="button"
                 data-interactive="true"
@@ -946,17 +1163,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           </div>
         </div>
 
-        {/* Toast */}
-        {toast && (
-          <div className="absolute top-[74px] left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-[#fcd116] text-[#080b14] text-xs font-semibold shadow-xl max-w-[90%] truncate">
-            {toast}
-          </div>
-        )}
-
         {/* OPEN ZERO-SCROLL STORY STAGE */}
         <div className="relative z-20 flex-1 min-h-0 flex flex-col overflow-hidden">
           {/* Dedicated left/right edge navigation strips so edge taps never accidentally click interactive slide items */}
-          {safeSlide > 0 && !captureReferences && (
+          {safeSlide > 0 && !showPosterColophon && (
             <button
               type="button"
               data-interactive="true"
@@ -968,7 +1178,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               className="absolute inset-y-0 left-0 w-[14%] z-30 bg-transparent cursor-pointer focus:outline-none"
             />
           )}
-          {!isSummarySlide && !captureReferences && (
+          {!isSummarySlide && !showPosterColophon && (
             <button
               type="button"
               data-interactive="true"
@@ -986,39 +1196,39 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {safeSlide === 0 && (
             <div
               key={`s0-${place.id}`}
-              className="flex-1 min-h-0 px-4 sm:px-6 py-2 sm:py-4 flex flex-col items-center justify-center text-center"
+              className="flex-1 min-h-0 px-6 py-4 flex flex-col items-center justify-center text-center"
             >
               <div className="story-stagger-1 flex flex-col items-center max-w-full">
                 {!isNational && place.breadcrumb.length > 1 && (
-                  <p className="mt-1 sm:mt-3 text-[10.5px] sm:text-[11px] font-mono-num text-white/70 line-clamp-1 max-w-full">
+                  <p className="mt-3 text-[11px] font-mono-num text-white/70 line-clamp-1 max-w-full">
                     {place.breadcrumb.slice(0, -1).join(' · ')}
                   </p>
                 )}
                 <h2
-                  className={`font-display ${coverTitleClass} leading-[0.96] text-white mt-1.5 sm:mt-2 text-balance max-w-full drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]`}
+                  className={`font-display ${coverTitleClass} leading-[0.96] text-white mt-2 text-balance max-w-full drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]`}
                 >
                   {place.name}
                 </h2>
                 {isNational ? (
-                  <p className="mt-1.5 text-[11px] sm:text-xs text-white/80">
+                  <p className="mt-1.5 text-xs text-white/80">
                     2026 Edition · LGU COA CY 2017–2025 &amp; National DPWH FY 2022–2025
                   </p>
                 ) : (
                   <>
-                    <div className="mt-2 inline-flex items-center px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[10.5px] sm:text-[11px] font-medium text-[#fcd116] max-w-full truncate">
+                    <div className="mt-2 inline-flex items-center px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-medium text-[#fcd116] max-w-full truncate">
                       {wrappedRecap.personaTitle}
                     </div>
-                    <p className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs text-white/75 max-w-[290px] leading-snug">
+                    <p className="mt-2 text-xs text-white/75 max-w-[290px] leading-snug">
                       National DPWH works (FY 2022–2025) &amp; LGU COA audit (CY {coa.latestYear} · {coa.opinion})
                     </p>
                   </>
                 )}
               </div>
 
-              <div className="story-stagger-2 w-full border-t border-dotted border-white/20 my-3 sm:my-5" />
+              <div className="story-stagger-2 w-full border-t border-dotted border-white/20 my-5" />
 
               {isNational ? (
-                <div className="story-stagger-3 w-full grid grid-cols-2 gap-x-3 sm:gap-x-5 gap-y-3 sm:gap-y-5">
+                <div className="story-stagger-3 w-full grid grid-cols-2 gap-x-5 gap-y-5">
                   <div className="bento-cqi min-w-0 w-full flex flex-col items-center">
                     <FitMetric
                       text={Math.round(animCompleted).toLocaleString()}
@@ -1028,7 +1238,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       maxPx={54}
                       className="animate-num-pop text-white"
                     />
-                    <span className="mt-1 text-[11px] sm:text-xs text-white/75">
+                    <span className="mt-1 text-xs text-white/75">
                       Projects Built
                     </span>
                   </div>
@@ -1042,7 +1252,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       maxPx={54}
                       className="animate-num-pop text-[#fcd116]"
                     />
-                    <span className="mt-1 text-[11px] sm:text-xs text-white/75">
+                    <span className="mt-1 text-xs text-white/75">
                       Direct COA + 0% DPWH
                     </span>
                   </div>
@@ -1056,7 +1266,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       maxPx={54}
                       className="text-white"
                     />
-                    <span className="mt-1 text-[11px] sm:text-xs text-white/75">
+                    <span className="mt-1 text-xs text-white/75">
                       Cities Audited
                     </span>
                   </div>
@@ -1070,13 +1280,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       maxPx={54}
                       className="text-white"
                     />
-                    <span className="mt-1 text-[11px] sm:text-xs text-white/75">
+                    <span className="mt-1 text-xs text-white/75">
                       Towns Audited
                     </span>
                   </div>
                 </div>
               ) : (
-                <div className="story-stagger-3 w-full grid grid-cols-2 gap-x-3 sm:gap-x-5 gap-y-3 sm:gap-y-5">
+                <div className="story-stagger-3 w-full grid grid-cols-2 gap-x-5 gap-y-5">
                   <div className="bento-cqi min-w-0 w-full flex flex-col items-center">
                     <FitMetric
                       text={Math.round(animCompleted).toLocaleString()}
@@ -1086,7 +1296,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       maxPx={54}
                       className="animate-num-pop text-white"
                     />
-                    <span className="mt-1 text-[11px] sm:text-xs text-white/75">
+                    <span className="mt-1 text-xs text-white/75">
                       Projects Built
                     </span>
                   </div>
@@ -1100,7 +1310,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       maxPx={54}
                       className="text-[#4cc38a]"
                     />
-                    <span className="mt-1 text-[11px] sm:text-xs text-white/75">
+                    <span className="mt-1 text-xs text-white/75">
                       {dpwh.pastYearsFinishRatePct !== undefined
                         ? '2022–2024 Finish Rate'
                         : 'Finish Rate'}
@@ -1116,7 +1326,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       maxPx={54}
                       className="animate-num-pop text-[#fcd116]"
                     />
-                    <span className="mt-1 text-[11px] sm:text-xs text-white/75">
+                    <span className="mt-1 text-xs text-white/75">
                       Direct COA + 0% DPWH
                     </span>
                   </div>
@@ -1134,7 +1344,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       maxPx={54}
                       className="text-white"
                     />
-                    <span className="mt-1 text-[11px] sm:text-xs text-white/75">
+                    <span className="mt-1 text-xs text-white/75">
                       {wrappedRecap.peerCount > 1
                         ? `Rank of ${wrappedRecap.peerCount.toLocaleString()} Peers`
                         : 'Rank Among Peers'}
@@ -1151,12 +1361,12 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {safeSlide === 1 && (
             <div
               key={`s1-${place.id}`}
-              className="flex-1 min-h-0 px-4 sm:px-7 py-3 sm:py-8 flex flex-col items-center justify-center text-center"
+              className="flex-1 min-h-0 px-7 py-6 flex flex-col items-center justify-center text-center"
             >
               {isNational ? (
                 <>
                   <div className="story-stagger-1 w-full min-w-0">
-                    <p className="text-xs sm:text-base font-medium text-white/85">
+                    <p className="text-base font-medium text-white/85">
                       Across the Philippines, builders finished
                     </p>
                     <div className="bento-cqi min-w-0 w-full my-1">
@@ -1169,16 +1379,16 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         className="animate-num-pop text-white"
                       />
                     </div>
-                    <p className="text-sm sm:text-lg font-semibold text-white">
+                    <p className="text-lg font-semibold text-white">
                       public works (2022–2025)
                     </p>
-                    <p className="mt-1 text-[11px] sm:text-xs font-mono-num text-[#4cc38a]">
+                    <p className="mt-1 text-xs font-mono-num text-[#4cc38a]">
                       {formatPesoCompact(dpwh.completedBudgetPhp)} worth ·{' '}
                       {dpwh.pastYearsFinishRatePct}% of 2022–2024 projects finished
                     </p>
                   </div>
 
-                  <div className="story-stagger-2 w-4/5 border-t border-dotted border-white/25 my-3 sm:my-4" />
+                  <div className="story-stagger-2 w-4/5 border-t border-dotted border-white/25 my-4" />
 
                   <div className="story-stagger-3 w-full min-w-0">
                     <div className="bento-cqi min-w-0 w-full mb-1">
@@ -1191,10 +1401,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         className="animate-num-pop text-[#fcd116]"
                       />
                     </div>
-                    <p className="text-xs sm:text-base font-medium text-white leading-snug text-balance">
+                    <p className="text-base font-medium text-white leading-snug text-balance">
                       funded projects ({formatPesoCompact(dpwh.stalledBudgetPhp)}) showed 0% as of {dpwhCutoff.short}
                     </p>
-                    <p className="mt-1 text-[11px] sm:text-xs font-mono-num text-white/75">
+                    <p className="mt-1 text-xs font-mono-num text-white/75">
                       Longest 0% wait (up to {dpwhCutoff.short}): {dpwh.maxFrozenDays.toLocaleString()} days · Peak{' '}
                       {dpwh.peakDpwhYear} ({formatPesoCompact(dpwh.peakDpwhBudgetPhp)})
                     </p>
@@ -1203,7 +1413,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               ) : (
                 <>
                   <div className="story-stagger-1 w-full min-w-0">
-                    <p className="text-xs sm:text-base font-medium text-white/85 text-balance">
+                    <p className="text-base font-medium text-white/85 text-balance">
                       Here in {place.name}, builders finished
                     </p>
                     <div className="bento-cqi min-w-0 w-full my-1">
@@ -1216,10 +1426,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         className="animate-num-pop text-white"
                       />
                     </div>
-                    <p className="text-sm sm:text-lg font-semibold text-white">
+                    <p className="text-lg font-semibold text-white">
                       public projects ({dpwh.pastYearsFinishRatePct ?? wrappedRecap.deliveryRatePct}% of 2022–2024 finished)
                     </p>
-                    <p className="mt-1 text-[11px] sm:text-xs text-white/80 leading-relaxed">
+                    <p className="mt-1 text-xs text-white/80 leading-relaxed">
                       {roadsAndBridgesBuilt.toLocaleString()} roads ·{' '}
                       {infra.floodBuilt.toLocaleString()} flood walls ·{' '}
                       {infra.schoolsBuilt.toLocaleString()} schools ·{' '}
@@ -1227,7 +1437,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     </p>
                   </div>
 
-                  <div className="story-stagger-2 w-4/5 border-t border-dotted border-white/25 my-3 sm:my-5" />
+                  <div className="story-stagger-2 w-4/5 border-t border-dotted border-white/25 my-5" />
 
                   <div className="story-stagger-3 w-full min-w-0">
                     {dpwh.stalledCount > 0 ? (
@@ -1242,12 +1452,12 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             className="animate-num-pop text-[#fcd116]"
                           />
                         </div>
-                        <p className="text-xs sm:text-base font-medium text-white leading-snug text-balance">
+                        <p className="text-base font-medium text-white leading-snug text-balance">
                           {dpwh.stalledBudgetPhp > 0
                             ? `funded ${dpwh.stalledCount === 1 ? 'project' : 'projects'} (${formatPesoCompact(dpwh.stalledBudgetPhp)}) showed 0% as of ${dpwhCutoff.short}`
                             : `terminated ${dpwh.stalledCount === 1 ? 'project' : 'projects'} (no budget listed) as of ${dpwhCutoff.short}`}
                         </p>
-                        <p className="mt-1 text-[11px] sm:text-xs font-mono-num text-white/75">
+                        <p className="mt-1 text-xs font-mono-num text-white/75">
                           {dpwh.maxFrozenDays > 0
                             ? `Oldest 0% wait (up to ${dpwhCutoff.short}): ${dpwh.maxFrozenDays.toLocaleString()} days · Avg ${formatPesoCompact(dpwh.avgProjectBudgetPhp)}`
                             : `Avg project cost: ${formatPesoCompact(dpwh.avgProjectBudgetPhp)}`}
@@ -1265,10 +1475,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             className="animate-num-pop text-[#4cc38a]"
                           />
                         </div>
-                        <p className="text-sm sm:text-lg font-semibold text-[#4cc38a]">
+                        <p className="text-lg font-semibold text-[#4cc38a]">
                           0 projects stuck at 0%
                         </p>
-                        <p className="mt-1 text-[11px] sm:text-xs text-white/80">
+                        <p className="mt-1 text-xs text-white/80">
                           Every funded public project here has broken ground or finished
                         </p>
                       </>
@@ -1285,18 +1495,18 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {safeSlide === 2 && (
             <div
               key={`s2-${place.id}`}
-              className="flex-1 min-h-0 px-7 sm:px-8 py-2 sm:py-4 flex flex-col justify-center"
+              className="flex-1 min-h-0 px-7 py-4 flex flex-col justify-center"
             >
               {isNational ? (
                 <div className="w-full flex flex-col min-w-0">
-                  <div className="story-stagger-1 text-center mb-2.5 sm:mb-4">
-                    <p className="text-[10.5px] sm:text-[11px] font-mono-num text-[#fcd116]">
+                  <div className="story-stagger-1 text-center mb-4">
+                    <p className="text-[11px] font-mono-num text-[#fcd116]">
                       Top 5 performing cities
                     </p>
-                    <h3 className="font-display text-2xl sm:text-[34px] leading-[0.98] text-white mt-0.5 sm:mt-1">
+                    <h3 className="font-display text-[34px] leading-[0.98] text-white mt-1">
                       Cities finishing what they start
                     </h3>
-                    <p className="text-[10.5px] sm:text-[11px] text-white/70 mt-0.5 sm:mt-1">
+                    <p className="text-[11px] text-white/70 mt-1">
                       Clean state audits + highest 2022–2024 finish rates · Tap any city
                     </p>
                   </div>
@@ -1309,35 +1519,35 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           type="button"
                           data-interactive="true"
                           onClick={() => void jumpToPlaceById(city.id)}
-                          className="w-full py-2 sm:py-3 px-1 flex items-center justify-between gap-2.5 sm:gap-3 text-left group hover:bg-white/[0.04] transition-colors cursor-pointer"
+                          className="w-full py-3 px-1 flex items-center justify-between gap-3 text-left group hover:bg-white/[0.04] transition-colors cursor-pointer"
                         >
-                          <div className="flex items-baseline gap-2.5 sm:gap-3 min-w-0 flex-1">
-                            <span className="font-display text-xl sm:text-2xl leading-none text-[#fcd116] w-4 sm:w-5 shrink-0">
+                          <div className="flex items-baseline gap-3 min-w-0 flex-1">
+                            <span className="font-display text-2xl leading-none text-[#fcd116] w-5 shrink-0">
                               {idx + 1}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <div className="font-heading font-bold text-xs sm:text-base text-white leading-tight truncate group-hover:text-[#fcd116] transition-colors">
+                              <div className="font-heading font-bold text-base text-white leading-tight truncate group-hover:text-[#fcd116] transition-colors">
                                 {city.name}
                               </div>
-                              <div className="text-[10.5px] sm:text-[11px] text-white/60 leading-tight mt-0.5 truncate">
+                              <div className="text-[11px] text-white/60 leading-tight mt-0.5 truncate">
                                 {city.contextLabel} · {city.builtCount.toLocaleString()} built
                               </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-right">
+                          <div className="flex items-center gap-2 shrink-0 text-right">
                             <div>
-                              <div className="font-mono-num text-[11px] sm:text-sm font-bold text-[#4cc38a]">
+                              <div className="font-mono-num text-sm font-bold text-[#4cc38a]">
                                 {city.finishRatePct}% finished
                               </div>
-                              <div className="text-[9.5px] sm:text-[10px] font-mono-num text-white/65">
+                              <div className="text-[10px] font-mono-num text-white/65">
                                 {city.cleanStreakYears > 0
                                   ? `${city.cleanStreakYears}-yr clean audit`
                                   : 'Clean latest audit'}
                               </div>
                             </div>
                             <ArrowUpRight
-                              className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white/45 group-hover:text-[#fcd116] transition-colors shrink-0"
+                              className="w-4 h-4 text-white/45 group-hover:text-[#fcd116] transition-colors shrink-0"
                               strokeWidth={1.6}
                             />
                           </div>
@@ -1347,7 +1557,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="w-full flex flex-col items-center justify-center text-center gap-2.5 sm:gap-4 min-w-0">
+                <div className="w-full flex flex-col items-center justify-center text-center gap-4 min-w-0">
                   <div className="story-stagger-1 w-full min-w-0">
                     <div className="bento-cqi min-w-0 w-full">
                       <FitMetric
@@ -1359,7 +1569,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         className="animate-num-pop text-[#fcd116]"
                       />
                     </div>
-                    <p className="mt-1 text-[11px] sm:text-[13px] text-white/85 leading-snug max-w-[300px] mx-auto">
+                    <p className="mt-1 text-[13px] text-white/85 leading-snug max-w-[310px] mx-auto">
                       {coa.findingsYear
                         ? `in CY ${coa.findingsYear} LGU COA notes (${formatPesoCompact(coa.directSpendingFlagsPhp)} direct spending · ${formatPesoCompact(coa.bookkeepingNotesPhp)} asset/ledger)`
                         : `in CY ${coa.latestYear} LGU COA audit (${coa.opinion} · 0 findings on file)`}
@@ -1379,7 +1589,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         className="text-white"
                       />
                     </div>
-                    <p className="mt-1 text-[11px] sm:text-[13px] text-white/85 leading-snug max-w-[300px] mx-auto">
+                    <p className="mt-1 text-[13px] text-white/85 leading-snug max-w-[310px] mx-auto">
                       across {dpwh.thresholdClusterCount.toLocaleString()} DPWH contracts in ₱48M–₱50M / ₱95M–₱100M band
                     </p>
                   </div>
@@ -1399,7 +1609,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             className="text-[#ff7a86]"
                           />
                         </div>
-                        <p className="mt-1 text-[11px] sm:text-[13px] text-white/85 leading-snug max-w-[300px] mx-auto">
+                        <p className="mt-1 text-[13px] text-white/85 leading-snug max-w-[310px] mx-auto">
                           of DPWH budget went to top 1 anonymous contractor ({dpwh.top1ContractorProjects.toLocaleString()} contracts)
                         </p>
                       </>
@@ -1415,7 +1625,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             className="text-[#7aa8ff]"
                           />
                         </div>
-                        <p className="mt-1 text-[11px] sm:text-[13px] text-white/85 leading-snug max-w-[290px] mx-auto">
+                        <p className="mt-1 text-[13px] text-white/85 leading-snug max-w-[300px] mx-auto">
                           reported ending LGU bank balance (CY {coa.financeYear ?? coa.latestYear})
                         </p>
                       </>
@@ -1433,18 +1643,18 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {safeSlide === 3 && (
             <div
               key={`s3-${place.id}`}
-              className="flex-1 min-h-0 px-7 sm:px-8 py-2 sm:py-5 flex flex-col justify-center"
+              className="flex-1 min-h-0 px-7 py-5 flex flex-col justify-center"
             >
               {isNational ? (
                 <div className="w-full flex flex-col min-w-0">
-                  <div className="story-stagger-1 text-center mb-2.5 sm:mb-4">
-                    <p className="text-[10.5px] sm:text-[11px] font-mono-num text-[#ff7a86]">
+                  <div className="story-stagger-1 text-center mb-4">
+                    <p className="text-[11px] font-mono-num text-[#ff7a86]">
                       Direct COA flags + 0% DPWH budgets
                     </p>
-                    <h3 className="font-display text-2xl sm:text-[34px] leading-[0.98] text-white mt-0.5 sm:mt-1">
+                    <h3 className="font-display text-[34px] leading-[0.98] text-white mt-1">
                       Top 5 cities (excl. property book notes)
                     </h3>
-                    <p className="text-[10.5px] sm:text-[11px] text-white/70 mt-0.5 sm:mt-1">
+                    <p className="text-[11px] text-white/70 mt-1">
                       Direct COA spending flags or 0% DPWH works · Tap any city
                     </p>
                   </div>
@@ -1457,29 +1667,29 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           type="button"
                           data-interactive="true"
                           onClick={() => void jumpToPlaceById(city.id)}
-                          className="w-full py-2 sm:py-3 px-1 flex items-center justify-between gap-2.5 sm:gap-3 text-left group hover:bg-white/[0.04] transition-colors cursor-pointer"
+                          className="w-full py-3 px-1 flex items-center justify-between gap-3 text-left group hover:bg-white/[0.04] transition-colors cursor-pointer"
                         >
-                          <div className="flex items-baseline gap-2.5 sm:gap-3 min-w-0 flex-1">
-                            <span className="font-display text-xl sm:text-2xl leading-none text-[#ff7a86] w-4 sm:w-5 shrink-0">
+                          <div className="flex items-baseline gap-3 min-w-0 flex-1">
+                            <span className="font-display text-2xl leading-none text-[#ff7a86] w-5 shrink-0">
                               {idx + 1}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <div className="font-heading font-bold text-xs sm:text-base text-white leading-tight truncate group-hover:text-[#fcd116] transition-colors">
+                              <div className="font-heading font-bold text-base text-white leading-tight truncate group-hover:text-[#fcd116] transition-colors">
                                 {city.name}
                               </div>
-                              <div className="text-[10.5px] sm:text-[11px] text-white/60 leading-tight mt-0.5 truncate">
+                              <div className="text-[11px] text-white/60 leading-tight mt-0.5 truncate">
                                 {city.stalledCount.toLocaleString()} at 0% ·{' '}
                                 {city.builtCount.toLocaleString()} built
                               </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                            <span className="font-display text-lg sm:text-2xl leading-none text-[#fcd116]">
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="font-display text-2xl leading-none text-[#fcd116]">
                               {formatPesoCompact(city.moneyLeftHangingPhp)}
                             </span>
                             <ArrowUpRight
-                              className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white/45 group-hover:text-[#fcd116] transition-colors shrink-0"
+                              className="w-4 h-4 text-white/45 group-hover:text-[#fcd116] transition-colors shrink-0"
                               strokeWidth={1.6}
                             />
                           </div>
@@ -1491,10 +1701,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               ) : (
                 <div className="w-full flex flex-col items-center text-center min-w-0">
                   <div className="story-stagger-1 max-w-full">
-                    <h3 className="font-display text-xl sm:text-3xl leading-[1.0] text-white">
+                    <h3 className="font-display text-3xl leading-[1.0] text-white">
                       What that could have been used for
                     </h3>
-                    <p className="mt-1 sm:mt-1.5 text-[11px] sm:text-xs text-white/75 leading-snug max-w-[300px] mx-auto">
+                    <p className="mt-1.5 text-xs text-white/75 leading-snug max-w-[310px] mx-auto">
                       Scale comparison for{' '}
                       <strong className="text-[#fcd116] font-mono-num">
                         {formatPesoCompact(place.totalFlaggedAndStalledPhp)}
@@ -1503,9 +1713,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     </p>
                   </div>
 
-                  <div className="story-stagger-2 w-full border-t border-dotted border-white/20 my-2.5 sm:my-4" />
+                  <div className="story-stagger-2 w-full border-t border-dotted border-white/20 my-4" />
 
-                  <div className="story-stagger-2 w-full grid grid-cols-2 gap-x-3 sm:gap-x-5 gap-y-3 sm:gap-y-6">
+                  <div className="story-stagger-2 w-full grid grid-cols-2 gap-x-5 gap-y-6">
                     <div className="bento-cqi min-w-0 w-full flex flex-col items-center">
                       <FitMetric
                         text={formatNumberCompact(Math.round(animKidsFed))}
@@ -1515,7 +1725,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         maxPx={54}
                         className="animate-num-pop text-[#fcd116]"
                       />
-                      <span className="mt-1 text-[11px] sm:text-xs text-white/80 leading-tight">
+                      <span className="mt-1 text-xs text-white/80 leading-tight">
                         Kids fed lunch (1 yr)
                       </span>
                     </div>
@@ -1529,7 +1739,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         maxPx={54}
                         className="text-white"
                       />
-                      <span className="mt-1 text-[11px] sm:text-xs text-white/80 leading-tight">
+                      <span className="mt-1 text-xs text-white/80 leading-tight">
                         Free dialysis sessions
                       </span>
                     </div>
@@ -1543,7 +1753,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         maxPx={54}
                         className="text-[#4cc38a]"
                       />
-                      <span className="mt-1 text-[11px] sm:text-xs text-white/80 leading-tight">
+                      <span className="mt-1 text-xs text-white/80 leading-tight">
                         New classrooms
                       </span>
                     </div>
@@ -1557,15 +1767,15 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         maxPx={48}
                         className="text-[#7aa8ff]"
                       />
-                      <span className="mt-1 text-[11px] sm:text-xs text-white/80 leading-tight">
+                      <span className="mt-1 text-xs text-white/80 leading-tight">
                         Min-wage days / family
                       </span>
                     </div>
                   </div>
 
-                  <div className="story-stagger-3 w-full border-t border-dotted border-white/20 my-2.5 sm:my-5" />
+                  <div className="story-stagger-3 w-full border-t border-dotted border-white/20 my-5" />
 
-                  <p className="story-stagger-4 text-[10.5px] sm:text-xs font-mono-num text-white/80 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 max-w-full">
+                  <p className="story-stagger-4 text-xs font-mono-num text-white/80 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 max-w-full">
                     <span>
                       Bank cash:{' '}
                       <strong className="text-white">
@@ -1602,31 +1812,31 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {safeSlide === 4 && (
             <div
               key={`s4-${place.id}`}
-              className="flex-1 min-h-0 px-4 sm:px-6 pt-[76px] sm:pt-[138px] pb-2 sm:pb-4 flex flex-col items-center justify-center text-center"
+              className="flex-1 min-h-0 px-6 pt-[128px] pb-4 flex flex-col items-center justify-center text-center"
             >
               {isNational ? (
                 <div className="w-full flex flex-col items-center min-w-0">
                   <div className="story-stagger-1 max-w-full">
-                    <p className="text-[10.5px] sm:text-[11px] font-mono-num text-[#fcd116]">
+                    <p className="text-[11px] font-mono-num text-[#fcd116]">
                       Everyday scale comparison
                     </p>
-                    <h3 className="font-display text-xl sm:text-3xl leading-tight text-white mt-0.5 sm:mt-1">
+                    <h3 className="font-display text-3xl leading-tight text-white mt-1">
                       What that could have been used for
                     </h3>
-                    <p className="text-[10.5px] sm:text-[11px] text-white/75 mt-1 max-w-[300px] mx-auto leading-snug">
+                    <p className="text-[11px] text-white/75 mt-1 max-w-[310px] mx-auto leading-snug">
                       Scale comparison for {formatPesoCompact(place.totalFlaggedAndStalledPhp)} (direct LGU COA flags + 0% DPWH budgets; excludes PPE book values &amp; NGA totals)
                     </p>
                     {isNational && (
-                      <p className="text-[10px] sm:text-[11px] text-white/70 font-mono-num mt-1">
+                      <p className="text-[11px] text-white/70 font-mono-num mt-1">
                         1 school / {infra.peoplePerSchool.toLocaleString()} people ·{' '}
                         1 clinic / {infra.peoplePerHealthFacility.toLocaleString()} people
                       </p>
                     )}
                   </div>
 
-                  <div className="story-stagger-2 w-full border-t border-dotted border-white/20 my-2.5 sm:my-4" />
+                  <div className="story-stagger-2 w-full border-t border-dotted border-white/20 my-4" />
 
-                  <div className="story-stagger-3 w-full grid grid-cols-2 gap-x-3 sm:gap-x-5 gap-y-3 sm:gap-y-5">
+                  <div className="story-stagger-3 w-full grid grid-cols-2 gap-x-5 gap-y-5">
                     <div className="bento-cqi min-w-0 w-full flex flex-col items-center">
                       <FitMetric
                         text={formatNumberCompact(Math.round(animKidsFed))}
@@ -1636,7 +1846,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         maxPx={54}
                         className="animate-num-pop text-[#fcd116]"
                       />
-                      <span className="mt-1 text-[11px] sm:text-xs text-white/80 leading-tight">
+                      <span className="mt-1 text-xs text-white/80 leading-tight">
                         Kids fed lunch (1 yr)
                       </span>
                     </div>
@@ -1650,7 +1860,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         maxPx={54}
                         className="text-white"
                       />
-                      <span className="mt-1 text-[11px] sm:text-xs text-white/80 leading-tight">
+                      <span className="mt-1 text-xs text-white/80 leading-tight">
                         Free dialysis sessions
                       </span>
                     </div>
@@ -1664,7 +1874,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         maxPx={54}
                         className="text-[#4cc38a]"
                       />
-                      <span className="mt-1 text-[11px] sm:text-xs text-white/80 leading-tight">
+                      <span className="mt-1 text-xs text-white/80 leading-tight">
                         New public classrooms
                       </span>
                     </div>
@@ -1678,7 +1888,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                         maxPx={48}
                         className="text-[#7aa8ff]"
                       />
-                      <span className="mt-1 text-[11px] sm:text-xs text-white/80 leading-tight">
+                      <span className="mt-1 text-xs text-white/80 leading-tight">
                         Min-wage days / family
                       </span>
                     </div>
@@ -1686,23 +1896,23 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 </div>
               ) : place.placeTwin ? (
                 <div className="w-full flex flex-col items-center min-w-0">
-                  <p className="story-stagger-1 text-xs sm:text-base text-white/85">
+                  <p className="story-stagger-1 text-base text-white/85">
                     {place.name}&apos;s closest twin is
                   </p>
 
                   <h3
-                    className={`story-stagger-2 font-display ${twinTitleClass} leading-[0.95] text-[#fcd116] mt-1.5 sm:mt-2 text-balance max-w-full`}
+                    className={`story-stagger-2 font-display ${twinTitleClass} leading-[0.95] text-[#fcd116] mt-2 text-balance max-w-full`}
                   >
                     {place.placeTwin.name}
                   </h3>
 
-                  <p className="story-stagger-2 mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-mono-num text-white/75 truncate max-w-full">
+                  <p className="story-stagger-2 mt-2 text-xs font-mono-num text-white/75 truncate max-w-full">
                     {place.placeTwin.contextLabel} · {place.placeTwin.matchPct}% match
                   </p>
 
-                  <div className="story-stagger-3 w-3/4 border-t border-dotted border-white/25 my-3 sm:my-5" />
+                  <div className="story-stagger-3 w-3/4 border-t border-dotted border-white/25 my-5" />
 
-                  <p className="story-stagger-3 text-xs sm:text-sm text-white/85 leading-relaxed max-w-[290px]">
+                  <p className="story-stagger-3 text-sm text-white/85 leading-relaxed max-w-[310px]">
                     Similar finish rate ({' '}
                     <strong className="text-white">
                       {wrappedRecap.deliveryRatePct}%
@@ -1718,7 +1928,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     type="button"
                     data-interactive="true"
                     onClick={() => void jumpToPlaceById(place.placeTwin!.id)}
-                    className="story-stagger-4 mt-3.5 sm:mt-5 inline-flex items-center gap-1.5 px-4 py-2 sm:py-2.5 rounded-full bg-[#fcd116] hover:bg-[#f0c50f] text-[#080b14] font-semibold text-xs shadow-lg transition-colors cursor-pointer max-w-[74%] mx-auto"
+                    className="story-stagger-4 mt-5 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#fcd116] hover:bg-[#f0c50f] text-[#080b14] font-semibold text-xs shadow-lg transition-colors cursor-pointer max-w-[74%] mx-auto"
                   >
                     <span className="truncate">Open {place.placeTwin.name}&apos;s Wrapped</span>
                     <ArrowUpRight className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
@@ -1726,7 +1936,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 </div>
               ) : (
                 <div className="w-full flex flex-col items-center min-w-0">
-                  <p className="story-stagger-1 text-xs sm:text-sm text-white/80">
+                  <p className="story-stagger-1 text-sm text-white/80">
                     How {place.name} compares nationwide
                   </p>
                   <div className="story-stagger-2 bento-cqi min-w-0 w-full mt-2">
@@ -1739,7 +1949,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       className="text-[#fcd116]"
                     />
                   </div>
-                  <p className="story-stagger-3 mt-2 text-xs sm:text-sm text-white/85 max-w-[280px]">
+                  <p className="story-stagger-3 mt-2 text-sm text-white/85 max-w-[290px]">
                     of tracked public projects finished across {place.name}.
                   </p>
                 </div>
@@ -1753,13 +1963,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {isNational && safeSlide === 5 && (
             <div
               key="ph-2026-gov"
-              className="flex-1 min-h-0 px-5 sm:px-7 py-2 sm:py-5 flex flex-col items-center justify-center text-center"
+              className="flex-1 min-h-0 px-7 py-5 flex flex-col items-center justify-center text-center"
             >
               <div className="story-stagger-1 w-full min-w-0">
-                <p className="text-[10.5px] sm:text-[11px] font-mono-num text-[#fcd116]">
+                <p className="text-[11px] font-mono-num text-[#fcd116]">
                   2026 · Courts &amp; public funds
                 </p>
-                <div className="bento-cqi min-w-0 w-full my-0.5 sm:my-1">
+                <div className="bento-cqi min-w-0 w-full my-1">
                   <FitMetric
                     text="₱480B+"
                     variant="heavy"
@@ -1769,18 +1979,18 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     className="animate-num-pop text-[#ff7a86]"
                   />
                 </div>
-                <p className="text-xs sm:text-base font-semibold text-white leading-snug text-balance">
+                <p className="text-base font-semibold text-white leading-snug text-balance">
                   in congressional budget hikes voided by the Supreme Court
                 </p>
-                <p className="mt-0.5 text-[10px] sm:text-[11px] font-mono-num text-white/70">
+                <p className="mt-0.5 text-[11px] font-mono-num text-white/70">
                   SC En Banc G.R. No. 271059 · 2024–2026 GAAs (Oct 7)
                 </p>
               </div>
 
-              <div className="story-stagger-2 w-4/5 border-t border-dotted border-white/25 my-2.5 sm:my-4" />
+              <div className="story-stagger-2 w-4/5 border-t border-dotted border-white/25 my-4" />
 
               <div className="story-stagger-2 w-full min-w-0">
-                <div className="bento-cqi min-w-0 w-full mb-0.5 sm:mb-1">
+                <div className="bento-cqi min-w-0 w-full mb-1">
                   <FitMetric
                     text="39 YRS"
                     variant="heavy"
@@ -1790,36 +2000,36 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     className="animate-num-pop text-[#fcd116]"
                   />
                 </div>
-                <p className="text-xs sm:text-base font-semibold text-white leading-snug text-balance">
+                <p className="text-base font-semibold text-white leading-snug text-balance">
                   of anti-dynasty inaction ruled grave abuse of discretion
                 </p>
-                <p className="mt-0.5 text-[10px] sm:text-[11px] font-mono-num text-white/70">
+                <p className="mt-0.5 text-[11px] font-mono-num text-white/70">
                   Unanimous SC En Banc G.R. No. 263934 (Aug 26)
                 </p>
               </div>
 
-              <div className="story-stagger-3 w-4/5 border-t border-dotted border-white/25 my-2.5 sm:my-4" />
+              <div className="story-stagger-3 w-4/5 border-t border-dotted border-white/25 my-4" />
 
               <div className="story-stagger-3 w-full grid grid-cols-2 gap-4">
                 <div className="flex flex-col items-center min-w-0">
-                  <span className="font-display text-2xl sm:text-4xl leading-none text-white">
+                  <span className="font-display text-4xl leading-none text-white">
                     50
                   </span>
-                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                  <span className="mt-1 text-xs text-white/80 leading-tight">
                     COA flood fraud audits
                   </span>
                 </div>
                 <div className="flex flex-col items-center min-w-0">
-                  <span className="font-display text-2xl sm:text-4xl leading-none text-[#fcd116]">
+                  <span className="font-display text-4xl leading-none text-[#fcd116]">
                     79–80
                   </span>
-                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                  <span className="mt-1 text-xs text-white/80 leading-tight">
                     pending court cases
                   </span>
                 </div>
               </div>
 
-              <p className="story-stagger-4 mt-2 text-[9.5px] sm:text-[10.5px] font-mono-num text-white/60 text-balance">
+              <p className="story-stagger-4 mt-2.5 text-[10.5px] font-mono-num text-white/60 text-balance">
                 FY 2026 budget ₱6.793T (RA 12314) · SC G.R. No. 254680 (independent Ombudsman probes)
               </p>
             </div>
@@ -1831,23 +2041,23 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {isNational && safeSlide === 6 && (
             <div
               key="ph-2026-econ"
-              className="flex-1 min-h-0 px-4 sm:px-6 py-2 sm:py-4 flex flex-col items-center justify-center text-center"
+              className="flex-1 min-h-0 px-6 py-4 flex flex-col items-center justify-center text-center"
             >
               <div className="story-stagger-1 max-w-full">
-                <p className="text-[10.5px] sm:text-[11px] font-mono-num text-[#fcd116]">
+                <p className="text-[11px] font-mono-num text-[#fcd116]">
                   2026 · What households felt
                 </p>
-                <h3 className="font-display text-2xl sm:text-[34px] leading-[0.98] text-white mt-0.5 sm:mt-1">
+                <h3 className="font-display text-[34px] leading-[0.98] text-white mt-1">
                   Prices, wages &amp; storms
                 </h3>
-                <p className="mt-1 text-[10.5px] sm:text-xs text-white/75 max-w-[300px] mx-auto leading-snug">
+                <p className="mt-1 text-xs text-white/75 max-w-[310px] mx-auto leading-snug">
                   EO 110 Energy Emergency (Mar 24) · Peso crossed ₱60 → ~₱64/$1
                 </p>
               </div>
 
-              <div className="story-stagger-2 w-full border-t border-dotted border-white/20 my-2.5 sm:my-4" />
+              <div className="story-stagger-2 w-full border-t border-dotted border-white/20 my-4" />
 
-              <div className="story-stagger-2 w-full grid grid-cols-2 gap-x-3 sm:gap-x-5 gap-y-3 sm:gap-y-5">
+              <div className="story-stagger-2 w-full grid grid-cols-2 gap-x-5 gap-y-5">
                 <div className="bento-cqi min-w-0 w-full flex flex-col items-center">
                   <FitMetric
                     text="7.4%"
@@ -1857,7 +2067,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     maxPx={56}
                     className="animate-num-pop text-[#ff7a86]"
                   />
-                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                  <span className="mt-1 text-xs text-white/80 leading-tight">
                     Nov inflation (7.8% Oct)
                   </span>
                 </div>
@@ -1871,7 +2081,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     maxPx={56}
                     className="animate-num-pop text-[#4cc38a]"
                   />
-                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                  <span className="mt-1 text-xs text-white/80 leading-tight">
                     NCR wage (+₱60 Sep)
                   </span>
                 </div>
@@ -1885,7 +2095,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     maxPx={56}
                     className="text-[#7aa8ff]"
                   />
-                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                  <span className="mt-1 text-xs text-white/80 leading-tight">
                     Q3 GDP · BSP at 5.50%
                   </span>
                 </div>
@@ -1899,15 +2109,15 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     maxPx={56}
                     className="text-[#fcd116]"
                   />
-                  <span className="mt-1 text-[10.5px] sm:text-xs text-white/80 leading-tight">
+                  <span className="mt-1 text-xs text-white/80 leading-tight">
                     Sarangani quake (106 lives)
                   </span>
                 </div>
               </div>
 
-              <div className="story-stagger-3 w-full border-t border-dotted border-white/20 my-2.5 sm:my-4" />
+              <div className="story-stagger-3 w-full border-t border-dotted border-white/20 my-4" />
 
-              <p className="story-stagger-4 text-[10px] sm:text-[11px] font-mono-num text-white/75 text-balance leading-snug max-w-[320px]">
+              <p className="story-stagger-4 text-[11px] font-mono-num text-white/75 text-balance leading-snug max-w-[330px]">
                 Mayon Alert Level 3 (May 2) · Super Typhoon Inday &amp; Typhoon Kiyapo (Jul) · Aug Habagat floods
               </p>
             </div>
@@ -1919,17 +2129,17 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {isNational && safeSlide === 7 && (
             <div
               key="ph-2026-culture"
-              className="flex-1 min-h-0 px-6 sm:px-8 py-2 sm:py-4 flex flex-col justify-center"
+              className="flex-1 min-h-0 px-7 py-4 flex flex-col justify-center"
             >
               <div className="w-full flex flex-col min-w-0">
-                <div className="story-stagger-1 text-center mb-2.5 sm:mb-4">
-                  <p className="text-[10.5px] sm:text-[11px] font-mono-num text-[#4cc38a]">
+                <div className="story-stagger-1 text-center mb-4">
+                  <p className="text-[11px] font-mono-num text-[#4cc38a]">
                     2026 · Sports, culture &amp; Pinoy pride
                   </p>
-                  <h3 className="font-display text-2xl sm:text-[34px] leading-[0.98] text-white mt-0.5 sm:mt-1">
+                  <h3 className="font-display text-[34px] leading-[0.98] text-white mt-1">
                     Moments that united PH
                   </h3>
-                  <p className="text-[10.5px] sm:text-[11px] text-white/70 mt-0.5 sm:mt-1">
+                  <p className="text-[11px] text-white/70 mt-1">
                     Verified global wins, stages &amp; milestones (Jan–Dec 2026)
                   </p>
                 </div>
@@ -1938,20 +2148,20 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                   {PH_2026_CULTURE_ROWS.map((row, idx) => (
                     <div
                       key={row.id}
-                      className="w-full py-2 sm:py-3 px-0.5 flex items-center justify-between gap-2.5 sm:gap-3 text-left"
+                      className="w-full py-3 px-0.5 flex items-center justify-between gap-3 text-left"
                     >
-                      <div className="flex items-baseline gap-2.5 sm:gap-3 min-w-0 flex-1">
+                      <div className="flex items-baseline gap-3 min-w-0 flex-1">
                         <span
-                          className="font-display text-xl sm:text-2xl leading-none w-4 sm:w-5 shrink-0"
+                          className="font-display text-2xl leading-none w-5 shrink-0"
                           style={{ color: cultureToneHex(row.tone) }}
                         >
                           {idx + 1}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="font-heading font-bold text-xs sm:text-base text-white leading-tight truncate">
+                          <div className="font-heading font-bold text-base text-white leading-tight truncate">
                             {row.title}
                           </div>
-                          <div className="text-[10px] sm:text-[11px] text-white/65 leading-tight mt-0.5 truncate">
+                          <div className="text-[11px] text-white/65 leading-tight mt-0.5 truncate">
                             {row.sub}
                           </div>
                         </div>
@@ -1959,12 +2169,12 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
 
                       <div className="shrink-0 text-right">
                         <div
-                          className="font-display text-base sm:text-xl leading-none"
+                          className="font-display text-xl leading-none"
                           style={{ color: cultureToneHex(row.tone) }}
                         >
                           {row.badge}
                         </div>
-                        <div className="text-[9px] sm:text-[10px] font-mono-num text-white/60 mt-0.5">
+                        <div className="text-[10px] font-mono-num text-white/60 mt-0.5">
                           {row.badgeSub}
                         </div>
                       </div>
@@ -1981,12 +2191,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           {isSummarySlide && (
             <div
               key={`s5-${place.id}`}
-              data-poster-scroll="true"
-              className={`relative flex-1 min-h-0 px-4 sm:px-5 ${
-                captureReferences
-                  ? 'pt-6 pb-2 overflow-hidden'
-                  : 'pt-2 pb-1.5 overflow-y-auto overscroll-y-contain touch-pan-y no-scrollbar'
-              } flex flex-col justify-between gap-1.5 sm:gap-2`}
+              className={`relative flex-1 min-h-0 px-5 overflow-hidden ${
+                showPosterColophon ? 'pt-5 pb-2' : 'pt-2 pb-2'
+              } flex flex-col justify-between gap-2`}
               style={{ color: activePalette.ink }}
             >
               {(() => {
@@ -2016,12 +2223,12 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 );
                 const posterTitleClass =
                   place.name.length > 20
-                    ? 'text-[28px] sm:text-[34px]'
+                    ? 'text-[34px]'
                     : place.name.length > 14
-                    ? 'text-[36px] sm:text-[42px]'
+                    ? 'text-[42px]'
                     : place.name.length > 8
-                    ? 'text-[46px] sm:text-[54px]'
-                    : 'text-[60px] sm:text-[68px]';
+                    ? 'text-[54px]'
+                    : 'text-[66px]';
 
                 return (
                   <>
@@ -2029,7 +2236,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                     <div className="relative z-10 story-stagger-1 space-y-1.5 shrink-0">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-[9.5px] font-mono-num uppercase tracking-[0.09em] text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
                         <span>
-                          {captureReferences
+                          {showPosterColophon
                             ? `${BRAND.name.toUpperCase()} ${BRAND.year}`
                             : `EDITION ${BRAND.year} · ${place.psgcCode ? `PSGC ${place.psgcCode.slice(0, 6)}` : 'PHILIPPINES'}`}
                         </span>
@@ -2078,7 +2285,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
 
                     {/* TIER 2: OPEN MONUMENTAL DUAL SCOREBOARD (NO OPAQUE BOX CONTAINER) */}
                     <div
-                      className="relative z-10 story-stagger-2 grid grid-cols-2 divide-x border-y py-2 sm:py-3 shrink-0"
+                      className="relative z-10 story-stagger-2 grid grid-cols-2 divide-x border-y py-2.5 shrink-0"
                       style={{ borderColor: activePalette.rule }}
                     >
                       {/* Left Hero: Projects Finished + 4-Yr Bars */}
@@ -2220,7 +2427,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           {isNational ? 'Top Finishing Cities' : 'What Got Built'}
                         </div>
                         {isNational ? (
-                          <ol className="space-y-1.5 sm:space-y-2 text-[11.5px] leading-snug">
+                          <ol className="space-y-2 text-[11.5px] leading-snug">
                             {topPerformingCities.slice(0, 4).map((city, idx) => (
                               <li key={city.id}>
                                 <button
@@ -2249,7 +2456,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             ))}
                           </ol>
                         ) : (
-                          <dl className="space-y-1.5 sm:space-y-2 text-[11.5px] leading-snug">
+                          <dl className="space-y-2 text-[11.5px] leading-snug">
                             <div className="flex items-center justify-between gap-1.5">
                               <dt className="flex items-center gap-1.5 text-white/85">
                                 <Route className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.positive }} strokeWidth={2} />
@@ -2302,7 +2509,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           {isNational ? 'Highest Flags & 0%' : 'What To Check'}
                         </div>
                         {isNational ? (
-                          <ol className="space-y-1.5 sm:space-y-2 text-[11.5px] leading-snug">
+                          <ol className="space-y-2 text-[11.5px] leading-snug">
                             {topMoneyLeftCities.slice(0, 4).map((city, idx) => (
                               <li key={city.id}>
                                 <button
@@ -2331,7 +2538,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             ))}
                           </ol>
                         ) : (
-                          <dl className="space-y-1.5 sm:space-y-2 text-[11.5px] leading-snug">
+                          <dl className="space-y-2 text-[11.5px] leading-snug">
                             <div className="flex items-center justify-between gap-1.5">
                               <dt className="flex items-center gap-1.5 text-white/85">
                                 <Clock className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.accent }} strokeWidth={2} />
@@ -2548,9 +2755,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           {BRAND.domain}
                         </span>
                       </div>
-                      {!captureReferences && (
+                      {!showPosterColophon && (
                         <p
-                          className="mt-1.5 text-[8px] sm:text-[8.5px] leading-[1.3] font-mono-num"
+                          className="mt-1.5 text-[8.5px] leading-[1.3] font-mono-num"
                           style={{ color: activePalette.inkMuted }}
                         >
                           Data ended {dpwhCutoff.full} (DPWH) &amp; CY {coa.latestYear} (COA) — not live status; projects may have progressed since. LGU COA &amp; national DPWH are separate offices · Not a verdict.
@@ -2564,7 +2771,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           )}
         </div>
 
-        {captureReferences ? (
+        {showPosterColophon ? (
           <div
             className="relative z-30 shrink-0 border-t px-4 py-1.5 text-[6.5px] leading-[1.32] text-left grid grid-cols-[1.15fr_0.85fr] gap-3"
             style={{
@@ -2610,16 +2817,43 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               </div>
             </div>
           </div>
-        ) : isSummarySlide ? (
-          /* PINNED MOBILE COLORWAY & EXPORT DOCK (always reachable in short social in-app browsers) */
-          <div
-            data-interactive="true"
-            className="relative z-40 lg:hidden shrink-0 px-4 sm:px-5 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2 border-t"
-            style={{
-              borderColor: activePalette.rule,
-              backgroundColor: activePalette.bg,
-            }}
-          >
+        ) : isNationalYearReviewSlide ? (
+          /* PLAIN-ENGLISH VERIFIED 2026 YEAR-IN-REVIEW FOOTER (National Slides 6–8) */
+          <div className="relative z-20 px-4 pb-2.5 pt-0.5 text-center shrink-0 space-y-0.5">
+            <p className="text-[9.5px] font-mono-num leading-[1.28] text-white/75 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              {PH_2026_META.disclaimer}
+            </p>
+            <p className="text-[9px] font-mono-num leading-[1.25] text-white/55 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              Zero individual accusations · Full citations at {BRAND.domain}/method
+            </p>
+          </div>
+        ) : !isSummarySlide ? (
+          /* QUIET PLAIN-ENGLISH SNAPSHOT CUTOFF & FAIRNESS NOTE (Slides 0–4) */
+          <div className="relative z-20 px-4 pb-2.5 pt-0.5 text-center shrink-0 space-y-0.5">
+            <p className="text-[9.5px] font-mono-num leading-[1.28] text-white/75 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              Records ended: COA CY {coa.latestYear} · DPWH 2022–2025 (as of {dpwhCutoff.short} — not live status)
+            </p>
+            <p className="text-[9px] font-mono-num leading-[1.25] text-white/55 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              LGU COA &amp; national DPWH are separate offices · Public records, not a verdict
+            </p>
+          </div>
+        ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* PINNED NATIVE-SCALE MOBILE DOCK OUTSIDE SCALED POSTER (Never squishes poster or expires gestures) */}
+      {isSummarySlide && !screenshotCleanMode && (
+        <div
+          ref={dockRef}
+          data-interactive="true"
+          className="relative z-30 lg:hidden shrink-0 w-full px-4 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2 border-t"
+          style={{
+            borderColor: activePalette.rule,
+            backgroundColor: activePalette.bg,
+          }}
+        >
+          <div className="max-w-[460px] mx-auto space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {HEATWAVE_PALETTES.map((pal) => {
@@ -2656,7 +2890,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadPng}
-                disabled={exporting}
+                disabled={exporting && !isInAppWebView}
                 className="py-2 px-3 rounded-full font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
                 style={{
                   backgroundColor: activePalette.stampBg,
@@ -2664,13 +2898,18 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 }}
               >
                 <Download className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                <span>{exporting ? 'Saving PNG' : 'Download PNG'}</span>
+                <span>
+                  {exporting && !isInAppWebView
+                    ? 'Saving PNG'
+                    : isInAppWebView
+                    ? 'Save / Screenshot'
+                    : 'Download PNG'}
+                </span>
               </button>
               <button
                 type="button"
                 onClick={handleShare}
-                disabled={exporting}
-                className="py-2 px-3 rounded-full border font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                className="py-2 px-3 rounded-full border font-semibold text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 style={{
                   borderColor: activePalette.rule,
                   color: activePalette.ink,
@@ -2681,320 +2920,394 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               </button>
             </div>
           </div>
-        ) : isNationalYearReviewSlide ? (
-          /* PLAIN-ENGLISH VERIFIED 2026 YEAR-IN-REVIEW FOOTER (National Slides 6–8) */
-          <div className="relative z-20 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-0.5 text-center shrink-0 space-y-0.5">
-            <p className="text-[8.5px] sm:text-[9.5px] font-mono-num leading-[1.28] text-white/75 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {PH_2026_META.disclaimer}
-            </p>
-            <p className="text-[8px] sm:text-[9px] font-mono-num leading-[1.25] text-white/55 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              Zero individual accusations · Full citations at {BRAND.domain}/method
-            </p>
-          </div>
-        ) : (
-          /* QUIET PLAIN-ENGLISH SNAPSHOT CUTOFF & FAIRNESS NOTE (Slides 0–4) */
-          <div className="relative z-20 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-0.5 text-center shrink-0 space-y-0.5">
-            <p className="text-[8.5px] sm:text-[9.5px] font-mono-num leading-[1.28] text-white/75 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              Records ended: COA CY {coa.latestYear} · DPWH 2022–2025 (as of {dpwhCutoff.short} — not live status)
-            </p>
-            <p className="text-[8px] sm:text-[9px] font-mono-num leading-[1.25] text-white/55 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              LGU COA &amp; national DPWH are separate offices · Public records, not a verdict
-            </p>
-          </div>
-        )}
+        </div>
+      )}
 
-        {/* In-App Browser Save / Clean Screenshot Modal */}
-        {pngPreviewUrl && (
-          <div
-            data-interactive="true"
-            className="absolute inset-0 z-50 bg-black/95 backdrop-blur-md p-3.5 flex flex-col items-center justify-center gap-2.5 touch-auto"
-            onClick={() => {
-              if (screenshotCleanMode) {
-                setScreenshotCleanMode(false);
-              } else {
-                setPngPreviewUrl(null);
-              }
-            }}
-          >
-            {screenshotCleanMode ? (
-              <div className="relative w-full h-full flex flex-col items-center justify-center">
-                <img
-                  src={pngPreviewUrl}
-                  alt={`${place.name} ${BRAND.name} poster`}
-                  className="w-full h-full object-contain select-auto"
-                  style={{ WebkitTouchCallout: 'default' }}
-                />
-                <span className="absolute bottom-2 px-3 py-1 rounded-full bg-black/75 border border-white/15 text-[10px] font-mono-num text-white/75 pointer-events-none">
-                  Take a screenshot now · Tap anywhere to return
-                </span>
-              </div>
-            ) : (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[336px] flex flex-col items-center gap-2"
+      {/* Desktop Next Arrow */}
+      {!screenshotCleanMode && (
+        <button
+          type="button"
+          onClick={goNext}
+          disabled={isSummarySlide}
+          aria-label="Next slide"
+          className="hidden lg:flex items-center justify-center w-10 h-10 rounded-lg bg-[#131824] hover:bg-[#1a2030] disabled:opacity-20 text-[#f2f0ea] border border-[#f2f0ea]/[0.12] z-20 transition-colors cursor-pointer shrink-0"
+        >
+          <ChevronRight className="w-5 h-5" strokeWidth={1.5} />
+        </button>
+      )}
+
+      {/* DESKTOP STUDIO RAIL */}
+      {!screenshotCleanMode && (
+        <aside className="hidden lg:flex flex-col w-[248px] rounded-2xl bg-[#0e121d] border border-[#f2f0ea]/[0.10] p-4 gap-3.5 text-[#f2f0ea] shrink-0">
+          <div className="space-y-1 pb-3 border-b border-[#f2f0ea]/[0.08]">
+            <div className="text-xs font-mono-num text-[#fcd116]">
+              {isNational ? 'Nationwide 2026 Recap' : wrappedRecap.personaTitle}
+            </div>
+            <div className="font-heading font-bold text-sm text-[#f2f0ea]">
+              {place.name}
+            </div>
+            <div className="text-[11px] font-mono-num text-[#8e97ab]">
+              Slide {safeSlide + 1} of {totalSlides} · {peerRankText}
+            </div>
+          </div>
+
+          {/* Slide Quick-Jump List */}
+          <div className="space-y-1">
+            {railLabels.map((label, idx) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => {
+                  progressRef.current = 0;
+                  setProgress(0);
+                  setSlide(idx);
+                }}
+                className={`w-full h-8 px-2.5 rounded-lg text-left text-xs transition-colors cursor-pointer ${
+                  safeSlide === idx
+                    ? 'bg-[#1a2030] text-[#fcd116] font-medium'
+                    : 'text-[#9ea6b8] hover:text-[#f2f0ea] hover:bg-[#131824]'
+                }`}
               >
-                <p className="text-[11px] font-medium text-[#fcd116] text-center leading-snug">
-                  In-app browsers block direct downloads — screenshot cleanly or open in browser
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Desktop Studio Dark-Thermal Palette Selector */}
+          <div className="space-y-2 pt-2 border-t border-[#f2f0ea]/[0.08]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[#9ea6b8]">Thermal palette</span>
+              <span className="font-mono-num text-[11px] text-[#fcd116]">
+                {activePalette.name}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {HEATWAVE_PALETTES.map((p) => {
+                const sel = activePalette.id === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setActivePalette(p)}
+                    className={`h-9 px-2 rounded-lg border flex items-center gap-1.5 text-[11px] transition-colors cursor-pointer ${
+                      sel
+                        ? 'bg-[#1a2030] border-[#fcd116] text-[#f2f0ea] font-medium'
+                        : 'bg-[#131824] border-[#f2f0ea]/[0.08] text-[#9ea6b8] hover:text-[#f2f0ea]'
+                    }`}
+                  >
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                      style={{
+                        background: `linear-gradient(135deg, ${p.colors[1]}, ${p.colors[2]}, ${p.colors[3]})`,
+                      }}
+                    />
+                    <span>{p.name.split(' ')[0]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Direct Export Actions */}
+          <div className="pt-2 border-t border-[#f2f0ea]/[0.08] space-y-2">
+            <button
+              type="button"
+              onClick={handleDownloadPng}
+              disabled={exporting && !isInAppWebView}
+              className="w-full h-10 px-3 rounded-lg bg-[#fcd116] hover:bg-[#f0c50f] active:scale-[0.98] text-[#080b14] font-semibold text-xs flex items-center justify-center gap-2 transition-[background-color,transform] cursor-pointer disabled:opacity-60"
+            >
+              <Download className="w-4 h-4" strokeWidth={1.5} />
+              <span>{exporting && !isInAppWebView ? 'Saving PNG poster' : 'Save PNG Poster'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShare}
+              className="w-full h-10 px-3 rounded-lg bg-[#1a2030] hover:bg-[#232b40] border border-[#f2f0ea]/[0.12] text-[#f2f0ea] font-medium text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" strokeWidth={1.5} />
+              <span>Share poster</span>
+            </button>
+          </div>
+        </aside>
+      )}
+
+      {/* Clean Screenshot Mode ephemeral hint */}
+      {screenshotCleanMode && cleanHintVisible && (
+        <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-black/80 border border-white/15 text-[11px] font-mono-num text-white/85 pointer-events-none whitespace-nowrap">
+          Screenshot now · Tap anywhere to exit
+        </div>
+      )}
+
+      {/* Toast (Native Viewport Scale) */}
+      {toast && !screenshotCleanMode && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-3.5 py-1.5 rounded-full bg-[#fcd116] text-[#080b14] text-xs font-semibold shadow-xl max-w-[90vw] truncate pointer-events-none">
+          {toast}
+        </div>
+      )}
+
+      {/* Prepared PNG Image Preview Modal (if file share is unavailable) */}
+      {pngPreviewUrl && !screenshotCleanMode && (
+        <div
+          data-interactive="true"
+          className="fixed inset-0 z-50 bg-black/92 backdrop-blur-md p-3.5 flex flex-col items-center justify-center gap-2.5 touch-auto"
+          onClick={() => setPngPreviewUrl(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[340px] flex flex-col items-center gap-2"
+          >
+            <p className="text-[11px] font-medium text-[#fcd116] text-center leading-snug">
+              Use Clean Screenshot Mode or open in Chrome/Safari to save the PNG file
+            </p>
+            <img
+              src={pngPreviewUrl}
+              alt={`${place.name} ${BRAND.name} poster`}
+              className="w-full max-h-[54dvh] object-contain rounded-xl border border-white/20 shadow-2xl select-auto"
+              style={{ WebkitTouchCallout: 'default' }}
+            />
+            <button
+              type="button"
+              onClick={enterCleanScreenshotMode}
+              className="w-full py-2.5 px-3 rounded-full bg-[#fcd116] text-[#080b14] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span>Full-Screen Clean Poster (Screenshot)</span>
+            </button>
+            <div className="w-full grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => void openInExternalBrowser()}
+                className="py-2 px-2.5 rounded-full bg-white/15 hover:bg-white/20 text-[11px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>{isAndroid ? 'Open in Chrome' : 'Open in Safari'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyCaption()}
+                className="py-2 px-2.5 rounded-full bg-white/15 hover:bg-white/20 text-[11px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+              >
+                {copiedCaption ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#fcd116] shrink-0" strokeWidth={1.75} />
+                    <span>Caption Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                    <span>Copy Caption</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPngPreviewUrl(null)}
+              className="w-full py-2 rounded-full border border-white/15 hover:bg-white/10 text-[11px] font-medium text-white/80 cursor-pointer"
+            >
+              Close preview
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* INSTANT 0ms SHARE MODAL (Mounted outside scaled poster at native viewport scale) */}
+      {shareOpen && !screenshotCleanMode && (
+        <div
+          data-interactive="true"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end lg:items-center justify-center touch-auto"
+          onClick={() => setShareOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[440px] rounded-t-[20px] lg:rounded-[20px] bg-[#0e121d] border-t lg:border border-white/16 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:pb-4 space-y-2.5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="font-heading font-bold text-[15px] text-white truncate">
+                  Share {place.name} {BRAND.name}
+                </h4>
+                <p className="text-[11px] text-white/60 truncate">
+                  {isNational ? 'Nationwide 2026 Recap' : wrappedRecap.personaTitle} · 9:16 Poster · {BRAND.domain}
                 </p>
-                <img
-                  src={pngPreviewUrl}
-                  alt={`${place.name} ${BRAND.name} poster`}
-                  className="w-full max-h-[56dvh] object-contain rounded-xl border border-white/20 shadow-2xl select-auto"
-                  style={{ WebkitTouchCallout: 'default' }}
-                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareOpen(false)}
+                aria-label="Close share drawer"
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/15 flex items-center justify-center text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" strokeWidth={1.5} />
+              </button>
+            </div>
+
+            {/* Primary CTA */}
+            {isInAppWebView ? (
+              <button
+                type="button"
+                onClick={enterCleanScreenshotMode}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#fcd116] hover:bg-[#f0c50f] text-[#080b14] font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Camera className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span>Full-Screen Clean Poster (Screenshot)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleDownloadPng()}
+                disabled={exporting}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#fcd116] hover:bg-[#f0c50f] text-[#080b14] font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span>
+                  {exporting
+                    ? 'Saving PNG Poster...'
+                    : `Save ${BRAND.name} Poster PNG`}
+                </span>
+              </button>
+            )}
+
+            {/* Secondary CTA: Synchronous cached file share / Native Link Share / Clean Poster */}
+            {isInAppWebView ? (
+              preparedPng?.key === preparedKey && canShareFiles ? (
                 <button
                   type="button"
-                  onClick={() => setScreenshotCleanMode(true)}
-                  className="w-full py-2.5 px-3 rounded-full bg-[#fcd116] text-[#080b14] text-xs font-semibold cursor-pointer"
+                  onClick={() => void handleSharePreparedImage()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white/14 hover:bg-white/20 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  Clean Screenshot Mode
+                  <Share2 className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                  <span>Share Poster Image (Stories / Apps)</span>
                 </button>
-                <div className="w-full grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void openInExternalBrowser()}
-                    className="py-2 px-2.5 rounded-full bg-white/15 hover:bg-white/20 text-[11px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <ArrowUpRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                    <span>{isAndroid ? 'Open in Chrome' : 'Copy (Open Safari)'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyCaption()}
-                    className="py-2 px-2.5 rounded-full bg-white/15 hover:bg-white/20 text-[11px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    {copiedCaption ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-[#fcd116] shrink-0" strokeWidth={1.75} />
-                        <span>Caption Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                        <span>Copy Caption</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+              ) : typeof navigator !== 'undefined' && typeof navigator.share === 'function' ? (
                 <button
                   type="button"
-                  onClick={() => setPngPreviewUrl(null)}
-                  className="w-full py-2 rounded-full border border-white/15 hover:bg-white/10 text-[11px] font-medium text-white/80 cursor-pointer"
+                  onClick={() => void handleNativeShareLink()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white/14 hover:bg-white/20 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  Close preview
+                  <Share2 className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                  <span>
+                    {preparingPng
+                      ? 'Share Link via Apps (preparing image…)'
+                      : 'Share Link via Apps'}
+                  </span>
+                </button>
+              ) : preparedPng?.key === preparedKey ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShareOpen(false);
+                    setPngPreviewUrl(preparedPng.dataUrl);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white/14 hover:bg-white/20 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                  <span>Open Poster Image Preview</span>
+                </button>
+              ) : null
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={enterCleanScreenshotMode}
+                  className="py-2.5 px-3 rounded-xl bg-white/12 hover:bg-white/18 text-white font-medium text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+                  <span>Clean Poster Mode</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    preparedPng?.key === preparedKey && canShareFiles
+                      ? void handleSharePreparedImage()
+                      : void handleNativeShareLink()
+                  }
+                  className="py-2.5 px-3 rounded-xl bg-white/12 hover:bg-white/18 text-white font-medium text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+                  <span>
+                    {preparedPng?.key === preparedKey && canShareFiles
+                      ? 'Share Image'
+                      : 'Native Share'}
+                  </span>
                 </button>
               </div>
             )}
-          </div>
-        )}
 
-        {/* Share Drawer Modal */}
-        {shareOpen && (
-          <div
-            data-interactive="true"
-            className="absolute inset-0 z-40 bg-black/75 backdrop-blur-md flex items-end touch-auto"
-            onClick={() => setShareOpen(false)}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full rounded-t-[20px] bg-[#0e121d] border-t border-white/16 p-5 space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="font-heading font-bold text-base text-white">
-                    Share {place.name} {BRAND.name}
-                  </h4>
-                  <p className="text-[11px] text-white/60">
-                    {isNational ? 'Nationwide 2026 Recap' : wrappedRecap.personaTitle} · 1080×1920 Poster PNG · {BRAND.domain}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShareOpen(false)}
-                  aria-label="Close share drawer"
-                  className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" strokeWidth={1.5} />
-                </button>
-              </div>
-
+            {/* 2×2 Fast Copy & Social Links */}
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={async () => {
-                  await handleDownloadPng();
-                  setShareOpen(false);
-                }}
-                className="w-full py-3 px-4 rounded-xl bg-[#fcd116] text-[#080b14] font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => void handleCopyCaption()}
+                className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Download className="w-4 h-4" strokeWidth={1.5} />
-                {canShareFiles ? 'Share to Story / Save PNG' : `Save 1080×1920 ${BRAND.name} PNG`}
+                {copiedCaption ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#fcd116] shrink-0" strokeWidth={1.5} />
+                    <span>Caption Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
+                    <span>Copy Caption &amp; Link</span>
+                  </>
+                )}
               </button>
-
-              <div className="grid grid-cols-2 gap-2">
-                <a
-                  href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-                    shareUrl
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-center text-white transition-colors"
-                >
-                  Facebook
-                </a>
-                <a
-                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
-                    shareCaption
-                  )}&url=${encodeURIComponent(shareUrl)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-center text-white transition-colors"
-                >
-                  Post on X
-                </a>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyCaption()}
-                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  {copiedCaption ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#fcd116]" strokeWidth={1.5} />
-                      Caption Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      Copy Caption
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyLink}
-                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#fcd116]" strokeWidth={1.5} />
-                      Copied Link
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      Copy Link
-                    </>
-                  )}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#fcd116] shrink-0" strokeWidth={1.5} />
+                    <span>Copied Link</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
+                    <span>Copy Place Link</span>
+                  </>
+                )}
+              </button>
+              <a
+                href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+                  shareUrl
+                )}`}
+                target="_blank"
+                rel="noreferrer"
+                className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-center text-white transition-colors"
+              >
+                Facebook
+              </a>
+              <a
+                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
+                  shareCaption
+                )}&url=${encodeURIComponent(shareUrl)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-center text-white transition-colors"
+              >
+                Post on X
+              </a>
             </div>
-          </div>
-        )}
-      </div>
 
-      {/* Desktop Next Arrow */}
-      <button
-        type="button"
-        onClick={goNext}
-        disabled={isSummarySlide}
-        aria-label="Next slide"
-        className="hidden md:flex items-center justify-center w-10 h-10 rounded-lg bg-[#131824] hover:bg-[#1a2030] disabled:opacity-20 text-[#f2f0ea] border border-[#f2f0ea]/[0.12] z-20 transition-colors cursor-pointer shrink-0"
-      >
-        <ChevronRight className="w-5 h-5" strokeWidth={1.5} />
-      </button>
-
-      {/* DESKTOP STUDIO RAIL */}
-      <aside className="hidden lg:flex flex-col w-[248px] rounded-2xl bg-[#0e121d] border border-[#f2f0ea]/[0.10] p-4 gap-3.5 text-[#f2f0ea] shrink-0">
-        <div className="space-y-1 pb-3 border-b border-[#f2f0ea]/[0.08]">
-          <div className="text-xs font-mono-num text-[#fcd116]">
-            {isNational ? 'Nationwide 2026 Recap' : wrappedRecap.personaTitle}
-          </div>
-          <div className="font-heading font-bold text-sm text-[#f2f0ea]">
-            {place.name}
-          </div>
-          <div className="text-[11px] font-mono-num text-[#8e97ab]">
-            Slide {safeSlide + 1} of {totalSlides} · {peerRankText}
+            {isInAppWebView && (
+              <button
+                type="button"
+                onClick={() => void openInExternalBrowser()}
+                className="w-full py-2 px-3 rounded-xl border border-white/15 hover:bg-white/10 text-[11px] font-medium text-white/85 flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+                <span>
+                  {isAndroid
+                    ? 'Open in Chrome for Direct PNG'
+                    : 'Copy Link · Open in Safari (···)'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
-
-        {/* Slide Quick-Jump List */}
-        <div className="space-y-1">
-          {railLabels.map((label, idx) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => {
-                progressRef.current = 0;
-                setProgress(0);
-                setSlide(idx);
-              }}
-              className={`w-full h-8 px-2.5 rounded-lg text-left text-xs transition-colors cursor-pointer ${
-                safeSlide === idx
-                  ? 'bg-[#1a2030] text-[#fcd116] font-medium'
-                  : 'text-[#9ea6b8] hover:text-[#f2f0ea] hover:bg-[#131824]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {/* Desktop Studio Dark-Thermal Palette Selector */}
-        <div className="space-y-2 pt-2 border-t border-[#f2f0ea]/[0.08]">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[#9ea6b8]">Thermal palette</span>
-            <span className="font-mono-num text-[11px] text-[#fcd116]">
-              {activePalette.name}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {HEATWAVE_PALETTES.map((p) => {
-              const sel = activePalette.id === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setActivePalette(p)}
-                  className={`h-9 px-2 rounded-lg border flex items-center gap-1.5 text-[11px] transition-colors cursor-pointer ${
-                    sel
-                      ? 'bg-[#1a2030] border-[#fcd116] text-[#f2f0ea] font-medium'
-                      : 'bg-[#131824] border-[#f2f0ea]/[0.08] text-[#9ea6b8] hover:text-[#f2f0ea]'
-                  }`}
-                >
-                  <span
-                    className="w-3 h-3 rounded-full shrink-0 border border-white/20"
-                    style={{
-                      background: `linear-gradient(135deg, ${p.colors[1]}, ${p.colors[2]}, ${p.colors[3]})`,
-                    }}
-                  />
-                  <span>{p.name.split(' ')[0]}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Direct Export Actions */}
-        <div className="pt-2 border-t border-[#f2f0ea]/[0.08] space-y-2">
-          <button
-            type="button"
-            onClick={handleDownloadPng}
-            disabled={exporting}
-            className="w-full h-10 px-3 rounded-lg bg-[#fcd116] hover:bg-[#f0c50f] active:scale-[0.98] text-[#080b14] font-semibold text-xs flex items-center justify-center gap-2 transition-[background-color,transform] cursor-pointer disabled:opacity-60"
-          >
-            <Download className="w-4 h-4" strokeWidth={1.5} />
-            <span>{exporting ? 'Saving PNG poster' : 'Save PNG Poster'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleShare}
-            disabled={exporting}
-            className="w-full h-10 px-3 rounded-lg bg-[#1a2030] hover:bg-[#232b40] border border-[#f2f0ea]/[0.12] text-[#f2f0ea] font-medium text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
-          >
-            <Share2 className="w-4 h-4" strokeWidth={1.5} />
-            <span>Share poster</span>
-          </button>
-        </div>
-      </aside>
+      )}
     </div>
   );
 };
