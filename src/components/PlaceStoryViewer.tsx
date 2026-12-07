@@ -45,7 +45,7 @@ import {
   SlideOpeningStage,
   WeighingScaleLogo,
 } from './ThermalVisuals';
-import { generatePlacePngBlob } from '../utils/exportPlacePng';
+import { blobToDataUrl, generatePlacePngBlob } from '../utils/exportPlacePng';
 import {
   FOLK_TRACK_INFO,
   RegionalFolkPlayer,
@@ -243,7 +243,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
   const [captureReferences, setCaptureReferences] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [pngPreviewUrl, setPngPreviewUrl] = useState<string | null>(null);
+  const [screenshotCleanMode, setScreenshotCleanMode] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedCaption, setCopiedCaption] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const grainFilterId = useId().replace(/:/g, '');
@@ -527,8 +529,18 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
       );
       if (scrollEl) scrollEl.scrollTop = 0;
       return await generatePlacePngBlob(frame, {
-        pixelRatio: 2,
+        width: 432,
+        height: 768,
+        pixelRatio: 2.5,
         backgroundColor: activePalette.bg,
+        style: {
+          width: '432px',
+          height: '768px',
+          maxWidth: 'none',
+          maxHeight: 'none',
+          borderRadius: '0px',
+          margin: '0',
+        },
       });
     } finally {
       setCaptureReferences(false);
@@ -540,24 +552,73 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger|Instagram|Musical_ly|ByteLocale|Line\/|TikTok/i.test(
       navigator.userAgent
     );
+  const isAndroid =
+    typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  const canShareFiles =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function';
+
+  const openInExternalBrowser = async () => {
+    if (isAndroid && typeof window !== 'undefined') {
+      const intentUrl = `intent://${window.location.host}${window.location.pathname}${window.location.search}#Intent;scheme=https;package=com.android.chrome;end`;
+      window.location.href = intentUrl;
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast('Link copied — tap ··· then Open in Safari/Browser to save PNG');
+    } catch {
+      showToast('Tap ··· at the corner and choose Open in Browser');
+    }
+  };
+
+  const handleCopyCaption = async () => {
+    try {
+      await navigator.clipboard.writeText(`${shareCaption}\n${shareUrl}`);
+      setCopiedCaption(true);
+      showToast('Caption & link copied — paste in your post');
+      setTimeout(() => setCopiedCaption(false), 2000);
+    } catch {
+      showToast('Could not copy caption');
+    }
+  };
 
   const handleDownloadPng = async () => {
     if (exporting) return;
     setExporting(true);
     try {
       const blob = await captureCurrentSlide();
-      const url = URL.createObjectURL(blob);
+      const filename = `iskorwrapped-${BRAND.year}-${place.slug}.png`;
       if (isInAppWebView) {
+        if (canShareFiles) {
+          try {
+            const file = new File([blob], filename, { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                title: `${place.name} — ${BRAND.name} ${BRAND.year}`,
+                text: shareCaption,
+                files: [file],
+              });
+              return;
+            }
+          } catch (shareErr) {
+            if ((shareErr as Error)?.name === 'AbortError') return;
+          }
+        }
+        const dataUrl = await blobToDataUrl(blob);
         setPngPreviewUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return url;
+          if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+          return dataUrl;
         });
-        showToast('Long-press the image to save in your browser');
+        setScreenshotCleanMode(false);
+        showToast('Ready to screenshot or open in browser');
         return;
       }
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `iskorwrapped-${BRAND.year}-${place.slug}.png`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1923,9 +1984,9 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
               data-poster-scroll="true"
               className={`relative flex-1 min-h-0 px-4 sm:px-5 ${
                 captureReferences
-                  ? 'pt-12 sm:pt-14 pb-2 overflow-hidden'
-                  : 'pt-2.5 pb-2 overflow-y-auto overscroll-y-contain touch-pan-y no-scrollbar'
-              } flex flex-col justify-between gap-2`}
+                  ? 'pt-6 pb-2 overflow-hidden'
+                  : 'pt-2 pb-1.5 overflow-y-auto overscroll-y-contain touch-pan-y no-scrollbar'
+              } flex flex-col justify-between gap-1.5 sm:gap-2`}
               style={{ color: activePalette.ink }}
             >
               {(() => {
@@ -2017,7 +2078,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
 
                     {/* TIER 2: OPEN MONUMENTAL DUAL SCOREBOARD (NO OPAQUE BOX CONTAINER) */}
                     <div
-                      className="relative z-10 story-stagger-2 grid grid-cols-2 divide-x border-y py-3 shrink-0"
+                      className="relative z-10 story-stagger-2 grid grid-cols-2 divide-x border-y py-2 sm:py-3 shrink-0"
                       style={{ borderColor: activePalette.rule }}
                     >
                       {/* Left Hero: Projects Finished + 4-Yr Bars */}
@@ -2159,7 +2220,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           {isNational ? 'Top Finishing Cities' : 'What Got Built'}
                         </div>
                         {isNational ? (
-                          <ol className="space-y-2 text-[11.5px] leading-snug">
+                          <ol className="space-y-1.5 sm:space-y-2 text-[11.5px] leading-snug">
                             {topPerformingCities.slice(0, 4).map((city, idx) => (
                               <li key={city.id}>
                                 <button
@@ -2188,7 +2249,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             ))}
                           </ol>
                         ) : (
-                          <dl className="space-y-2 text-[11.5px] leading-snug">
+                          <dl className="space-y-1.5 sm:space-y-2 text-[11.5px] leading-snug">
                             <div className="flex items-center justify-between gap-1.5">
                               <dt className="flex items-center gap-1.5 text-white/85">
                                 <Route className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.positive }} strokeWidth={2} />
@@ -2241,7 +2302,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           {isNational ? 'Highest Flags & 0%' : 'What To Check'}
                         </div>
                         {isNational ? (
-                          <ol className="space-y-2 text-[11.5px] leading-snug">
+                          <ol className="space-y-1.5 sm:space-y-2 text-[11.5px] leading-snug">
                             {topMoneyLeftCities.slice(0, 4).map((city, idx) => (
                               <li key={city.id}>
                                 <button
@@ -2270,7 +2331,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             ))}
                           </ol>
                         ) : (
-                          <dl className="space-y-2 text-[11.5px] leading-snug">
+                          <dl className="space-y-1.5 sm:space-y-2 text-[11.5px] leading-snug">
                             <div className="flex items-center justify-between gap-1.5">
                               <dt className="flex items-center gap-1.5 text-white/85">
                                 <Clock className="w-3.5 h-3.5 shrink-0" style={{ color: activePalette.accent }} strokeWidth={2} />
@@ -2642,33 +2703,88 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
           </div>
         )}
 
-        {/* In-App Browser Long-Press PNG Save Modal */}
+        {/* In-App Browser Save / Clean Screenshot Modal */}
         {pngPreviewUrl && (
           <div
             data-interactive="true"
-            className="absolute inset-0 z-50 bg-black/90 backdrop-blur-md p-4 flex flex-col items-center justify-center gap-3 touch-auto"
-            onClick={() => setPngPreviewUrl(null)}
+            className="absolute inset-0 z-50 bg-black/95 backdrop-blur-md p-3.5 flex flex-col items-center justify-center gap-2.5 touch-auto"
+            onClick={() => {
+              if (screenshotCleanMode) {
+                setScreenshotCleanMode(false);
+              } else {
+                setPngPreviewUrl(null);
+              }
+            }}
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[320px] flex flex-col items-center gap-2.5"
-            >
-              <p className="text-xs font-medium text-[#fcd116] text-center">
-                Long-press the image below to save to your device
-              </p>
-              <img
-                src={pngPreviewUrl}
-                alt={`${place.name} ${BRAND.name} poster`}
-                className="w-full max-h-[72dvh] object-contain rounded-xl border border-white/20 shadow-2xl"
-              />
-              <button
-                type="button"
-                onClick={() => setPngPreviewUrl(null)}
-                className="w-full py-2.5 rounded-full bg-white/15 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+            {screenshotCleanMode ? (
+              <div className="relative w-full h-full flex flex-col items-center justify-center">
+                <img
+                  src={pngPreviewUrl}
+                  alt={`${place.name} ${BRAND.name} poster`}
+                  className="w-full h-full object-contain select-auto"
+                  style={{ WebkitTouchCallout: 'default' }}
+                />
+                <span className="absolute bottom-2 px-3 py-1 rounded-full bg-black/75 border border-white/15 text-[10px] font-mono-num text-white/75 pointer-events-none">
+                  Take a screenshot now · Tap anywhere to return
+                </span>
+              </div>
+            ) : (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-[336px] flex flex-col items-center gap-2"
               >
-                Close preview
-              </button>
-            </div>
+                <p className="text-[11px] font-medium text-[#fcd116] text-center leading-snug">
+                  In-app browsers block direct downloads — screenshot cleanly or open in browser
+                </p>
+                <img
+                  src={pngPreviewUrl}
+                  alt={`${place.name} ${BRAND.name} poster`}
+                  className="w-full max-h-[56dvh] object-contain rounded-xl border border-white/20 shadow-2xl select-auto"
+                  style={{ WebkitTouchCallout: 'default' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setScreenshotCleanMode(true)}
+                  className="w-full py-2.5 px-3 rounded-full bg-[#fcd116] text-[#080b14] text-xs font-semibold cursor-pointer"
+                >
+                  Clean Screenshot Mode
+                </button>
+                <div className="w-full grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void openInExternalBrowser()}
+                    className="py-2 px-2.5 rounded-full bg-white/15 hover:bg-white/20 text-[11px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <ArrowUpRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                    <span>{isAndroid ? 'Open in Chrome' : 'Copy (Open Safari)'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCaption()}
+                    className="py-2 px-2.5 rounded-full bg-white/15 hover:bg-white/20 text-[11px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    {copiedCaption ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#fcd116] shrink-0" strokeWidth={1.75} />
+                        <span>Caption Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                        <span>Copy Caption</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPngPreviewUrl(null)}
+                  className="w-full py-2 rounded-full border border-white/15 hover:bg-white/10 text-[11px] font-medium text-white/80 cursor-pointer"
+                >
+                  Close preview
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -2711,20 +2827,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 className="w-full py-3 px-4 rounded-xl bg-[#fcd116] text-[#080b14] font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Download className="w-4 h-4" strokeWidth={1.5} />
-                Save 1080×1920 {BRAND.name} PNG
+                {canShareFiles ? 'Share to Story / Save PNG' : `Save 1080×1920 ${BRAND.name} PNG`}
               </button>
 
-              <div className="grid grid-cols-3 gap-2">
-                <a
-                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
-                    shareCaption
-                  )}&url=${encodeURIComponent(shareUrl)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-center text-white transition-colors"
-                >
-                  Post on X
-                </a>
+              <div className="grid grid-cols-2 gap-2">
                 <a
                   href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
                     shareUrl
@@ -2735,6 +2841,33 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                 >
                   Facebook
                 </a>
+                <a
+                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
+                    shareCaption
+                  )}&url=${encodeURIComponent(shareUrl)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-center text-white transition-colors"
+                >
+                  Post on X
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCaption()}
+                  className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {copiedCaption ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-[#fcd116]" strokeWidth={1.5} />
+                      Caption Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      Copy Caption
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={handleCopyLink}
@@ -2743,7 +2876,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                   {copied ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-[#fcd116]" strokeWidth={1.5} />
-                      Copied
+                      Copied Link
                     </>
                   ) : (
                     <>
