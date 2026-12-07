@@ -71,8 +71,17 @@ const SLIDE_HEATWAVE_CONFIG: Array<{
   { shape: 'scale', source: 'top', opacity: 0.55 },
 ];
 
-const QUIET_FAIRNESS_NOTE =
-  'LGU COA · National DPWH · Public records, not a verdict';
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatIsoCutoff(iso?: string): { short: string; full: string } {
+  const raw = (iso ?? '2026-01-14').slice(0, 10);
+  const parts = raw.split('-').map(Number);
+  if (parts.length === 3 && parts[0] && parts[1] >= 1 && parts[1] <= 12 && parts[2]) {
+    const mon = SHORT_MONTHS[parts[1] - 1];
+    return { short: `${mon} ${parts[0]}`, full: `${mon} ${parts[2]}, ${parts[0]}` };
+  }
+  return { short: 'Jan 2026', full: 'Jan 14, 2026' };
+}
 
 function useCountUp(target: number, triggerKey: string, durationMs = 660): number {
   const [val, setVal] = useState(0);
@@ -463,10 +472,11 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
     [dataset.places, ensurePlaceLoaded, onSelectPlace]
   );
 
+  const dpwhCutoff = formatIsoCutoff(dataset.timeframes?.dpwhSnapshotCutoff);
   const shareUrl = `${window.location.origin}${window.location.pathname}?place=${place.id}`;
   const shareCaption = isNational
-    ? `Philippines — ${BRAND.name} ${BRAND.year}: ${dpwh.completedCount.toLocaleString()} DPWH works finished (FY 2022–2025), ${formatPesoCompact(place.totalFlaggedAndStalledPhp)} in direct LGU COA flags + 0% DPWH budgets (excl. property notes). Public records summary — ${BRAND.domain}`
-    : `${place.breadcrumb.join(' › ')} — ${BRAND.name} ${BRAND.year} (${wrappedRecap.personaTitle}): ${dpwh.completedCount.toLocaleString()} DPWH works finished, ${formatPesoCompact(place.totalFlaggedAndStalledPhp)} in direct COA flags + 0% DPWH budgets (COA CY ${coa.latestYear}). Public records summary — ${BRAND.domain}`;
+    ? `Philippines — ${BRAND.name} ${BRAND.year}: ${dpwh.completedCount.toLocaleString()} DPWH works finished (FY 2022–2025, data ended ${dpwhCutoff.short}), ${formatPesoCompact(place.totalFlaggedAndStalledPhp)} in direct LGU COA flags + 0% DPWH budgets (excl. property notes). Public records snapshot, not live status — ${BRAND.domain}`
+    : `${place.breadcrumb.join(' › ')} — ${BRAND.name} ${BRAND.year} (${wrappedRecap.personaTitle}): ${dpwh.completedCount.toLocaleString()} DPWH works finished, ${formatPesoCompact(place.totalFlaggedAndStalledPhp)} in direct COA flags + 0% DPWH budgets (COA CY ${coa.latestYear}; DPWH data ended ${dpwhCutoff.short}). Public records snapshot, not live status — ${BRAND.domain}`;
 
   const captureCurrentSlide = async () => {
     const frame = storyFrameRef.current;
@@ -1082,10 +1092,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       />
                     </div>
                     <p className="text-xs sm:text-base font-medium text-white leading-snug text-balance">
-                      funded projects ({formatPesoCompact(dpwh.stalledBudgetPhp)}) at 0% in DPWH snapshot
+                      funded projects ({formatPesoCompact(dpwh.stalledBudgetPhp)}) showed 0% as of {dpwhCutoff.short}
                     </p>
                     <p className="mt-1 text-[11px] sm:text-xs font-mono-num text-white/75">
-                      Longest 0% wait (to snapshot): {dpwh.maxFrozenDays.toLocaleString()} days · Peak{' '}
+                      Longest 0% wait (up to {dpwhCutoff.short}): {dpwh.maxFrozenDays.toLocaleString()} days · Peak{' '}
                       {dpwh.peakDpwhYear} ({formatPesoCompact(dpwh.peakDpwhBudgetPhp)})
                     </p>
                   </div>
@@ -1133,11 +1143,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           />
                         </div>
                         <p className="text-xs sm:text-base font-medium text-white leading-snug text-balance">
-                          funded projects ({formatPesoCompact(dpwh.stalledBudgetPhp)}) at 0% in DPWH snapshot
+                          {dpwh.stalledBudgetPhp > 0
+                            ? `funded ${dpwh.stalledCount === 1 ? 'project' : 'projects'} (${formatPesoCompact(dpwh.stalledBudgetPhp)}) showed 0% as of ${dpwhCutoff.short}`
+                            : `terminated ${dpwh.stalledCount === 1 ? 'project' : 'projects'} (no budget listed) as of ${dpwhCutoff.short}`}
                         </p>
                         <p className="mt-1 text-[11px] sm:text-xs font-mono-num text-white/75">
                           {dpwh.maxFrozenDays > 0
-                            ? `Oldest 0% wait (to snapshot): ${dpwh.maxFrozenDays.toLocaleString()} days · Avg ${formatPesoCompact(dpwh.avgProjectBudgetPhp)}`
+                            ? `Oldest 0% wait (up to ${dpwhCutoff.short}): ${dpwh.maxFrozenDays.toLocaleString()} days · Avg ${formatPesoCompact(dpwh.avgProjectBudgetPhp)}`
                             : `Avg project cost: ${formatPesoCompact(dpwh.avgProjectBudgetPhp)}`}
                         </p>
                       </>
@@ -2196,8 +2208,8 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                             <span className="font-heading font-bold text-[14px] text-white tracking-tight">
                               {BRAND.name}
                             </span>
-                            <span className="text-[9px] font-mono-num mt-0.5" style={{ color: activePalette.inkMuted }}>
-                              {BRAND.year} Public Records
+                            <span className="text-[8.5px] font-mono-num mt-0.5" style={{ color: activePalette.inkMuted }}>
+                              COA to CY {coa.latestYear} · DPWH as of {dpwhCutoff.short}
                             </span>
                           </div>
                         </div>
@@ -2208,6 +2220,14 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           {BRAND.domain}
                         </span>
                       </div>
+                      {!captureReferences && (
+                        <p
+                          className="mt-1.5 text-[8px] sm:text-[8.5px] leading-[1.3] font-mono-num"
+                          style={{ color: activePalette.inkMuted }}
+                        >
+                          Data ended {dpwhCutoff.full} (DPWH) &amp; CY {coa.latestYear} (COA) — not live status; projects may have progressed since. LGU COA &amp; national DPWH are separate offices · Not a verdict.
+                        </p>
+                      )}
                     </div>
                   </>
                 );
@@ -2227,7 +2247,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
             {/* Left column: Primary sources & document references (left-aligned) */}
             <div className="space-y-0.5 text-left">
               <div className="font-semibold" style={{ color: activePalette.ink }}>
-                Public Records · COA CY {coa.latestYear} ({coa.opinion}) &amp; DPWH FY 2022–2025 (cutoff {dataset.timeframes?.dpwhSnapshotCutoff ?? '2026-01-14'})
+                Public Records · COA CY {coa.latestYear} ({coa.opinion}) · DPWH 2022–2025 (data ended {dpwhCutoff.full})
               </div>
               <div>
                 <strong style={{ color: activePalette.ink }}>Sources: </strong>
@@ -2258,7 +2278,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
             <div className="space-y-0.5 text-left">
               <div>
                 <strong style={{ color: activePalette.ink }}>How to read: </strong>
-                LGU COA audits &amp; national DPWH works are separate offices; DPWH amounts are contract budgets (not cash paid); {formatPesoCompact(coa.bookkeepingNotesPhp)} in property/ledger notes excluded. Not a finding of wrongdoing. Verify at {BRAND.domain}/method.
+                Not live status—DPWH records ended {dpwhCutoff.short}, so projects may have moved since. LGU COA audits &amp; national DPWH works are separate offices; DPWH figures are contract budgets (not cash paid); {formatPesoCompact(coa.bookkeepingNotesPhp)} in property/ledger notes excluded. Not a verdict. Verify at {BRAND.domain}/method.
               </div>
             </div>
           </div>
@@ -2334,10 +2354,13 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
             </div>
           </div>
         ) : (
-          /* QUIET PLAIN-ENGLISH SOURCE & FAIRNESS NOTE (Slides 0–4) */
-          <div className="relative z-20 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-0.5 text-center shrink-0">
-            <p className="text-[9px] sm:text-[10px] font-mono-num leading-[1.3] text-white/65 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {QUIET_FAIRNESS_NOTE}
+          /* QUIET PLAIN-ENGLISH SNAPSHOT CUTOFF & FAIRNESS NOTE (Slides 0–4) */
+          <div className="relative z-20 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-0.5 text-center shrink-0 space-y-0.5">
+            <p className="text-[8.5px] sm:text-[9.5px] font-mono-num leading-[1.28] text-white/75 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              Records ended: COA CY {coa.latestYear} · DPWH 2022–2025 (as of {dpwhCutoff.short} — not live status)
+            </p>
+            <p className="text-[8px] sm:text-[9px] font-mono-num leading-[1.25] text-white/55 text-balance drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              LGU COA &amp; national DPWH are separate offices · Public records, not a verdict
             </p>
           </div>
         )}

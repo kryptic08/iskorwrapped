@@ -531,7 +531,11 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
             <div className="text-xs font-mono-num text-[#8e97ab]">
               Philippine public records Wrapped ·{' '}
               {dataset.summary.totalPlaces.toLocaleString()} places · COA CY{' '}
-              2017–2025 &amp; DPWH FY 2022–2025
+              2017–2025 &amp; DPWH FY 2022–2025 (data ended{' '}
+              {dataset.timeframes?.dpwhSnapshotCutoff === '2026-01-14'
+                ? 'Jan 2026'
+                : dataset.timeframes?.dpwhSnapshotCutoff ?? 'Jan 2026'}
+              , not live status)
             </div>
 
             <h1 className="font-display text-4xl sm:text-6xl xl:text-[68px] leading-[1.02] tracking-[-0.02em] text-[#f2f0ea] grid">
@@ -854,6 +858,9 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
                       className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
                       strokeWidth={1.75}
                     />
+                  </div>
+                  <div className="text-[9.5px] font-mono-num text-white/65 text-center leading-tight">
+                    COA to CY {coa.latestYear} · DPWH as of Jan 2026 (not live status)
                   </div>
                 </div>
               </div>
