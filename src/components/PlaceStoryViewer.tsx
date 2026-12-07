@@ -1082,10 +1082,10 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                       />
                     </div>
                     <p className="text-xs sm:text-base font-medium text-white leading-snug text-balance">
-                      funded projects ({formatPesoCompact(dpwh.stalledBudgetPhp)}) are still stuck at 0%
+                      funded projects ({formatPesoCompact(dpwh.stalledBudgetPhp)}) at 0% in DPWH snapshot
                     </p>
                     <p className="mt-1 text-[11px] sm:text-xs font-mono-num text-white/75">
-                      Longest wait: {dpwh.maxFrozenDays.toLocaleString()} days · Peak{' '}
+                      Longest 0% wait (to snapshot): {dpwh.maxFrozenDays.toLocaleString()} days · Peak{' '}
                       {dpwh.peakDpwhYear} ({formatPesoCompact(dpwh.peakDpwhBudgetPhp)})
                     </p>
                   </div>
@@ -1133,11 +1133,11 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
                           />
                         </div>
                         <p className="text-xs sm:text-base font-medium text-white leading-snug text-balance">
-                          projects ({formatPesoCompact(dpwh.stalledBudgetPhp)}) haven&apos;t moved past 0%
+                          funded projects ({formatPesoCompact(dpwh.stalledBudgetPhp)}) at 0% in DPWH snapshot
                         </p>
                         <p className="mt-1 text-[11px] sm:text-xs font-mono-num text-white/75">
                           {dpwh.maxFrozenDays > 0
-                            ? `Oldest wait: ${dpwh.maxFrozenDays.toLocaleString()} days · Avg ${formatPesoCompact(dpwh.avgProjectBudgetPhp)}`
+                            ? `Oldest 0% wait (to snapshot): ${dpwh.maxFrozenDays.toLocaleString()} days · Avg ${formatPesoCompact(dpwh.avgProjectBudgetPhp)}`
                             : `Avg project cost: ${formatPesoCompact(dpwh.avgProjectBudgetPhp)}`}
                         </p>
                       </>
@@ -2227,7 +2227,7 @@ export const PlaceStoryViewer: React.FC<PlaceStoryViewerProps> = ({
             {/* Left column: Primary sources & document references (left-aligned) */}
             <div className="space-y-0.5 text-left">
               <div className="font-semibold" style={{ color: activePalette.ink }}>
-                Public Records · COA CY {coa.latestYear} ({coa.opinion}) &amp; DPWH FY 2022–2025 · {dataset.generatedAt.slice(0, 10)}
+                Public Records · COA CY {coa.latestYear} ({coa.opinion}) &amp; DPWH FY 2022–2025 (cutoff {dataset.timeframes?.dpwhSnapshotCutoff ?? '2026-01-14'})
               </div>
               <div>
                 <strong style={{ color: activePalette.ink }}>Sources: </strong>

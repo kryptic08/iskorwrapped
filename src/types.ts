@@ -367,6 +367,9 @@ export interface PlaceRecord {
 
 export interface DatasetTimeframes {
   referenceDate: string;
+  dpwhSnapshotCutoff?: string;
+  dpwhLatestStartDate?: string;
+  dpwhSnapshotLabel?: string;
   coaOpinions: string;
   coaFindings: string;
   coaFinancials: string;

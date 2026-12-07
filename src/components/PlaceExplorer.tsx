@@ -589,8 +589,9 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
 
             <p className="text-base sm:text-lg text-[#9ea6b8] max-w-[39rem] leading-relaxed">
               Pick the Philippines, a province, city, or town to see what got
-              built, what is still at 0%, and what state auditors asked offices
-              to explain—plus what those amounts look like in everyday public needs
+              built, what showed 0% in the DPWH snapshot, and what state
+              auditors asked offices to explain—plus what those amounts look
+              like in everyday public needs
             </p>
 
             {/* Search Control */}
@@ -1522,7 +1523,7 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
                       <span>DPWH contracts at 0% progress (National agency)</span>
                     </div>
                     <div className="mt-0.5 text-xs text-[#9ea6b8]">
-                      Contract budgets, not cash paid · Longest wait:{' '}
+                      Funded contract budgets (excl. ₱0 For Procurement) · Longest wait to snapshot cutoff:{' '}
                       <strong className="text-[#f2f0ea] font-mono-num">
                         {dpwh.maxFrozenDays.toLocaleString()} days
                       </strong>
@@ -1915,10 +1916,10 @@ export const PlaceExplorer: React.FC<PlaceExplorerProps> = ({
                 </div>
                 <div>
                   <div className="text-[10.5px] text-[#8e97ab]">
-                    Past deadline
+                    Terminated contracts
                   </div>
                   <div className="text-[#ff7a86] font-semibold mt-0.5">
-                    {dpwh.overdueCount.toLocaleString()} unfinished
+                    {dpwh.terminatedCount.toLocaleString()} terminated
                   </div>
                 </div>
               </div>

@@ -140,7 +140,7 @@ def add_infra_contract(inf: dict, row: dict):
     prog = row["progress"]
     is_comp = status == "Completed"
     is_stall = status == "Terminated" or (
-        status in ("Not Yet Started", "On-Going", "For Procurement") and prog <= 0.0
+        status in ("Not Yet Started", "On-Going") and budget > 0.0 and prog <= 0.0
     )
 
     if RE_INFRA_SCHOOL.search(comb):
@@ -438,16 +438,19 @@ def add_dpwh_contract(agg: dict, row: dict):
     is_terminated = status == "Terminated"
     iy_str = str(row.get("infraYear") or "")
     iy_num = int(iy_str) if iy_str.isdigit() else 9999
-    # Exclude zero-budget early FY 2026 placeholder rows from stalledCount
-    is_zero_placeholder = (iy_num >= 2026 and budget <= 0.0)
+    # Exclude pre-award "For Procurement" (₱0) placeholders from funded 0% stalls, unfinished backlog, and finish-rate denominator
     is_stalled = is_terminated or (
-        (not is_zero_placeholder)
-        and status in ("Not Yet Started", "On-Going", "For Procurement")
+        status in ("Not Yet Started", "On-Going")
+        and budget > 0.0
         and prog <= 0.0
     )
-    is_zombie = (iy_num <= 2024) and (status in ("On-Going", "Not Yet Started", "For Procurement"))
+    is_zombie = (
+        (iy_num <= 2024)
+        and (status in ("On-Going", "Not Yet Started"))
+        and budget > 0.0
+    )
 
-    if 2022 <= iy_num <= 2024:
+    if 2022 <= iy_num <= 2024 and status != "For Procurement":
         agg["pastYearsTotal"] += 1
         if status == "Completed":
             agg["pastYearsCompleted"] += 1
@@ -1172,7 +1175,27 @@ def main():
         dpwh_df["infraYear"].isin(["2022", "2023", "2024", "2025", "2026"])
         | (dpwh_df["reportCount"] > 0)
     ].copy()
-    print(f"  Active cycle (2022-2026) + citizen-reported DPWH projects: {len(dpwh_scope):,}")
+    # Derive the actual upstream DPWH snapshot cutoff from dataset dates (never add phantom days after upstream sync stopped)
+    valid_start_dates = [
+        d for d in dpwh_df["startDate"].dropna()
+        if isinstance(d, datetime.date) and datetime.date(2016, 1, 1) <= d <= REF_DATE
+    ]
+    dpwh_latest_start_date = max(valid_start_dates) if valid_start_dates else REF_DATE
+    valid_live_dates = []
+    if "livestreamDetectedAt" in dpwh_df.columns:
+        for raw_ts in dpwh_df["livestreamDetectedAt"].dropna():
+            s_ts = str(raw_ts).strip().strip('"')[:10]
+            try:
+                d_ts = datetime.date.fromisoformat(s_ts)
+                if datetime.date(2016, 1, 1) <= d_ts <= REF_DATE:
+                    valid_live_dates.append(d_ts)
+            except ValueError:
+                pass
+    dpwh_snapshot_date = max([dpwh_latest_start_date] + valid_live_dates)
+    print(
+        f"  Active cycle (2022-2026) + citizen-reported DPWH projects: {len(dpwh_scope):,} "
+        f"(upstream cutoff: {dpwh_snapshot_date.isoformat()}, latest startDate: {dpwh_latest_start_date.isoformat()})"
+    )
 
     # Pre-compile fast word-boundary regex matcher per province (longest token first!)
     prov_lgu_regex = {}
@@ -1387,18 +1410,20 @@ def main():
         iy_str = str(row.infraYear or "")
         iy_num = int(iy_str) if iy_str.isdigit() else 9999
         prog_val = safe_float(row.progress)
-        is_zero_active = st_str in ("Not Yet Started", "On-Going", "For Procurement") and prog_val <= 0.0
+        budget_val = safe_float(row.budget)
+        is_zero_active = st_str in ("Not Yet Started", "On-Going") and budget_val > 0.0 and prog_val <= 0.0
 
         frozen_days = 0
         frozen_label = ""
         if is_zero_active:
-            if isinstance(s_date, datetime.date) and datetime.date(2018, 1, 1) <= s_date <= REF_DATE:
-                frozen_days = (REF_DATE - s_date).days
+            if isinstance(s_date, datetime.date) and datetime.date(2018, 1, 1) <= s_date <= dpwh_snapshot_date:
+                frozen_days = (dpwh_snapshot_date - s_date).days
                 frozen_label = f"{MONTH_SHORT[s_date.month]} {s_date.year}"
             elif 2022 <= iy_num <= 2025:
                 approx_d = datetime.date(iy_num, 7, 1)
-                frozen_days = (REF_DATE - approx_d).days
-                frozen_label = f"FY {iy_num}"
+                if approx_d <= dpwh_snapshot_date:
+                    frozen_days = (dpwh_snapshot_date - approx_d).days
+                    frozen_label = f"FY {iy_num}"
 
         rec = {
             "contractId": str(row.contractId or ""),
@@ -2650,14 +2675,19 @@ def main():
     max_op_yr = int(op_recent["fiscal_year"].max()) if len(op_recent) > 0 else 2025
     lfs_label = next((k for k in ("2026-September", "2025-Annual") if k in lfs), "2026-September")
     pay_label = next((k for k in ("2026-July", "2025-Annual") if k in pay), "2026-July")
+    dpwh_cutoff_pretty = f"{MONTH_SHORT[dpwh_snapshot_date.month]} {dpwh_snapshot_date.day}, {dpwh_snapshot_date.year}"
+    dpwh_start_pretty = f"{MONTH_SHORT[dpwh_latest_start_date.month]} {dpwh_latest_start_date.day}, {dpwh_latest_start_date.year}"
     timeframes = {
         "referenceDate": REF_DATE.isoformat(),
+        "dpwhSnapshotCutoff": dpwh_snapshot_date.isoformat(),
+        "dpwhLatestStartDate": dpwh_latest_start_date.isoformat(),
+        "dpwhSnapshotLabel": f"{dpwh_cutoff_pretty} (latest startDate: {dpwh_start_pretty})",
         "coaOpinions": f"CY {min_op_yr}–{max_op_yr}",
         "coaFindings": "CY 2021–2025 (headline matched to each LGU's latest audited year)",
         "coaFinancials": "CY 2021–2025",
         "ngaCoa": "CY 2025 (National Government Agencies summary, shown separately)",
-        "dpwhActive": "FY 2022–2025 active cycle (+ historical citizen-reported works; ₱0 FY 2026 placeholders excluded from stalls)",
-        "dpwhMatureFinishRate": "FY 2022–2024",
+        "dpwhActive": f"FY 2022–2025 funded cycle (upstream mirror cutoff: {dpwh_cutoff_pretty}; ₱0 'For Procurement' placeholders excluded from 0% stalls)",
+        "dpwhMatureFinishRate": "FY 2022–2024 (funded/awarded contracts)",
         "psaCensus": "2024 Census of Population & Official PSGC",
         "psaFies": "2023 Family Income and Expenditure Survey (FIES)",
         "psaCrops": "2025 Annual Palay & Corn Production (vs 2024)",

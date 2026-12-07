@@ -1,5 +1,11 @@
 # Data changelog
 
+## 2026-12-07 (v2.1) — DPWH pre-award exclusion & upstream snapshot-cutoff hardening
+
+- **Excluded unfunded `₱0` `"For Procurement"` rows from DPWH stall, backlog, and mature finish-rate counts:** Removed `6,332` zero-peso pre-bidding rows (`2,250` in FY 2024 + `4,082` in FY 2025) from `stalledCount` (now `3,739` funded `0%` / `Terminated` contracts with the same `₱124.18B` budget), `zombieCount`, per-sector `*Stalled` counters, and the FY 2022–2024 `pastYearsTotal` denominator.
+- **Anchored `maxFrozenDays` to upstream DPWH snapshot cutoff:** Derived `dpwhSnapshotCutoff` (`2026-01-14`, latest `startDate: 2025-11-24`) directly from `dpwh_transparency_data.parquet` instead of `today()`, eliminating ~11 months of phantom elapsed wait time after the upstream mirror stopped syncing.
+- **Snapshot-dated UI labels & terminated-contract clarity:** Renamed the `overdueCount` (`151`) card in `PlaceExplorer.tsx` to `Terminated contracts` (matching the underlying DPWH field), updated Slide 2 and PNG colophon copy to reflect snapshot-dated status, and documented the upstream DPWH cutoff on `/method`.
+
 ## 2026-12-06 (v2) — Integrity, timeframe alignment, sharding & transparency overhaul
 
 - **Sharded data delivery:** Split the 13.72 MB `public/data/places.json` monolith into `public/data/index.json` (1.19 MB raw; ~210 KB gzipped with `national` + `searchIndex`) and 19 lazy-loaded shards in `public/data/shards/*.json` (`top.json` + 18 regional `reg-*.json` files).

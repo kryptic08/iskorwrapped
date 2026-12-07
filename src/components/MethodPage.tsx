@@ -173,7 +173,7 @@ export const MethodPage: React.FC<MethodPageProps> = ({
                     DPWH public works
                   </td>
                   <td className="py-2.5 px-4 font-mono-num text-[#4cc38a]">
-                    {tf?.dpwhActive ?? 'FY 2022–2025 active cycle'}
+                    {tf?.dpwhActive ?? 'FY 2022–2025 funded cycle (upstream mirror cutoff: Jan 14, 2026)'}
                   </td>
                   <td className="py-2.5 px-4">National DPWH (DEOs &amp; Regional Offices)</td>
                   <td className="py-2.5 px-4 text-right font-mono-num">
@@ -341,21 +341,29 @@ export const MethodPage: React.FC<MethodPageProps> = ({
 
             <div className="rounded-xl bg-[#111520] border border-[#f2f0ea]/[0.08] p-5 space-y-2">
               <div className="text-xs font-mono-num text-[#fcd116]">
-                DPWH Transparency Mirror (FY 2022–2025)
+                DPWH Transparency Mirror (FY 2022–2025 · Cutoff {tf?.dpwhSnapshotCutoff ?? '2026-01-14'})
               </div>
               <h3 className="text-sm font-medium text-[#f2f0ea]">
-                Contract budgets, not amounts paid · Separate from LGU Hall
+                Contract budgets, snapshot-dated waits &amp; pre-bid exclusion
               </h3>
               <p className="text-xs text-[#9ea6b8] leading-relaxed">
-                We track{' '}
+                We analyze{' '}
                 {dataset
                   ? dataset.summary.dpwhContractsAnalyzed.toLocaleString()
                   : '106,174'}{' '}
-                DPWH contracts. Because the public mirror reports ₱0 in{' '}
+                DPWH records. Because the public mirror reports ₱0 in{' '}
                 <span className="font-mono-num text-[#f2f0ea]">amountPaid</span>,
-                all peso amounts reflect contract budgets. DPWH works are
-                implemented by national DPWH District and Regional Offices, not
-                city or municipal halls.
+                peso amounts reflect contract budgets. Unfunded ₱0 &ldquo;For
+                Procurement&rdquo; rows are excluded from 0% stall counts,
+                unfinished backlogs, and mature FY 2022–2024 finish rates, and
+                0% wait durations are anchored strictly to the upstream DPWH
+                snapshot cutoff (
+                <span className="font-mono-num text-[#f2f0ea]">
+                  {tf?.dpwhSnapshotLabel ?? 'Jan 14, 2026 (latest startDate: Nov 24, 2025)'}
+                </span>
+                ) so no phantom days accrue after the mirror stopped syncing.
+                DPWH works belong to national DPWH offices, not city or
+                municipal halls.
               </p>
             </div>
 
